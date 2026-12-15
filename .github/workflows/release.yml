@@ -1,0 +1,38 @@
+# GitHub release, started by hand: bump CFBundleShortVersionString in Info.plist, commit, and push a tag with the same
+# version (git tag v0.1.0 && git push origin v0.1.0); then in Actions run "release", choosing the tag in "Use workflow
+# from". The tag alone starts nothing: a release may also be made with a DMG built locally (docs/en/build.md).
+# Runs the same build.sh as a local build, with the same signing certificate from the secrets SIGN_P12 and
+# SIGN_P12_PASS (how to set them: docs/en/build.md); the DMG is attached to the release.
+name: release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check tag matches version
+        run: |
+          [ "$GITHUB_REF_TYPE" = tag ] || { echo "run this workflow from a tag, not from a branch"; exit 1; }
+          v=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Info.plist)
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME does not match version $v in Info.plist"; exit 1; }
+      # without a persistent signature the macOS App Management permission would be lost with every release
+      - name: Check signing secrets
+        env:
+          SIGN_P12: ${{ secrets.SIGN_P12 }}
+        run: '[ -n "$SIGN_P12" ] || { echo "secrets SIGN_P12 and SIGN_P12_PASS are not set"; exit 1; }'
+      - env:
+          SIGN_P12: ${{ secrets.SIGN_P12 }}
+          SIGN_P12_PASS: ${{ secrets.SIGN_P12_PASS }}
+        run: ./build.sh
+      # the notes hold only a link to the commits: auto-generated notes would name pull request authors
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME"
+          --notes "**Full Changelog**: https://github.com/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME"

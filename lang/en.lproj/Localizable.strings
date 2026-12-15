@@ -1,0 +1,4 @@
+/* English is the source language: strings in the code are English and serve as keys. Only identifier keys, used where
+   other languages need different translations of the same English word, get English values here. */
+"core_found" = "found";
+"network_found" = "found";

@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="260" viewBox="0 0 900 260">
+<style>
+text {font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; fill: #1e293b;}
+.b, svg .ok {fill: #fff; stroke: #1e293b; stroke-width: 1.2;}
+.a {fill: #fff; stroke: #2563eb; stroke-width: 2;}
+.g {fill: none; stroke: #94a3b8; stroke-width: 1.2; stroke-dasharray: 2 3;}
+.w {fill: #fff; stroke: #64748b; stroke-width: 1.2; stroke-dasharray: 5 4;}
+.ln {stroke: #1e293b; stroke-width: 1.2; fill: none;}
+.lw {stroke: #64748b; stroke-width: 1.2; fill: none; stroke-dasharray: 5 4;}
+.t {font-size: 14px; font-weight: 600;}
+.s {font-size: 12.5px; fill: #475569;}
+.m {font-family: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12px;}
+.h {font-size: 12.5px; font-weight: 600; fill: #475569;}
+</style>
+<defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#1e293b"/>
+    </marker>
+    <marker id="aw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#64748b"/>
+    </marker>
+  </defs>
+<rect width="100%" height="100%" fill="#fff"/>
+<rect class="b" x="10" y="24" width="200" height="104"/>
+  <text class="t" x="110" y="52" text-anchor="middle">spec.py</text>
+  <text class="m" x="110" y="76" text-anchor="middle">OFFSETS</text>
+  <text class="s" x="110" y="96" text-anchor="middle">имя → функция игры,</text>
+  <text class="s" x="110" y="114" text-anchor="middle">место инструкции</text>
+
+  <rect class="a" x="240" y="24" width="200" height="104"/>
+  <text class="t" x="340" y="52" text-anchor="middle">gen_sigs.py</text>
+  <text class="s" x="340" y="76" text-anchor="middle">читает инструкцию</text>
+  <text class="s" x="340" y="94" text-anchor="middle">в исполняемом файле,</text>
+  <text class="s" x="340" y="112" text-anchor="middle">берёт из неё смещение</text>
+
+  <rect class="b" x="470" y="24" width="200" height="104"/>
+  <text class="t" x="570" y="52" text-anchor="middle">sigs_gen.h</text>
+  <text class="m" x="570" y="76" text-anchor="middle">#define OFF_…</text>
+  <text class="m" x="570" y="96" text-anchor="middle">OFFCHK[]</text>
+  <text class="s" x="570" y="116" text-anchor="middle">функция, место, слово</text>
+
+  <rect class="ok" x="700" y="24" width="190" height="104"/>
+  <text class="t" x="795" y="52" text-anchor="middle">Библиотека</text>
+  <text class="s" x="795" y="76" text-anchor="middle">код использует OFF_*;</text>
+  <text class="s" x="795" y="94" text-anchor="middle">при загрузке сверяет</text>
+  <text class="s" x="795" y="112" text-anchor="middle">инструкции игры</text>
+
+  <path class="ln" d="M210,76 H238" marker-end="url(#ar)"/>
+  <path class="ln" d="M440,76 H468" marker-end="url(#ar)"/>
+  <path class="ln" d="M670,76 H698" marker-end="url(#ar)"/>
+
+  <rect class="w" x="240" y="170" width="200" height="74"/>
+  <text class="t" x="340" y="196" text-anchor="middle">Инструкция на другом месте</text>
+  <text class="s" x="340" y="216" text-anchor="middle">генератор ищет такую же</text>
+  <text class="s" x="340" y="233" text-anchor="middle">и подсказывает новое место</text>
+  <rect class="w" x="700" y="170" width="190" height="74"/>
+  <text class="t" x="795" y="196" text-anchor="middle">Не совпала</text>
+  <text class="s" x="795" y="216" text-anchor="middle">часть, которой нужно</text>
+  <text class="s" x="795" y="233" text-anchor="middle">поле, отключается</text>
+  <path class="lw" d="M340,128 V168" marker-end="url(#aw)"/>
+  <path class="lw" d="M795,128 V168" marker-end="url(#aw)"/>
+</svg>

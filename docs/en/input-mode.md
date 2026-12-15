@@ -1,0 +1,229 @@
+# Input mode
+
+[← Contents](README.md) · [Русский](../ru/input-mode.md)
+
+How the library moves the game to the controller and back: why the setting reads as mouse, how the switch runs, how
+the world UI is built, what happens on entering the world, and how skills and the cursor work.
+
+## The “Controller” setting reads as mouse
+
+### Where the input mode is stored
+
+The game settings live in a single object returned by `SETTINGS`. At `OFF_SETTINGS_CONFIG` it holds a pointer to the
+configuration: sections and keys with string values, as in an ini file. The game saves the configuration to disk.
+
+- `CFG_GET` and `CFG_SET` read and write a value by section and key.
+- A write that changes a value notifies the configuration listeners, including method 0 of the input handler.
+
+The input mode is stored in the `GENERAL` section under two keys:
+
+| Key | Contents |
+|---|---|
+| `user_input_mode` | the selected mode: `mouse_and_keyboard`, `wasd` or `gamepad` (this is how “Controller” is stored) |
+| `last_selected_KBM_input_mode` | the last selected mode without a controller: mouse or WASD |
+
+`SET_PREF` writes `user_input_mode` and, for mouse and WASD, also `last_selected_KBM_input_mode`. `SAVE_PREV` writes
+only the second key.
+
+### The bug
+
+Writing the value “Controller” works correctly. The bug is on the read side: one game function reads the input mode
+from the setting (it is not in `spec.py`; below it is called the mode reader), and in the Mac client it has no branch
+for the controller: for `gamepad` it returns 1.
+
+The game calls it directly, not through a vtable, so it cannot be hooked. The library works around each place where
+its result breaks something:
+
+| Reader | Effect | Workaround |
+|---|---|---|
+| the input handler's reaction to a setting change | puts the game back on mouse | `h_setting` ([game options](game-options.md#the-players-choice)) |
+| the UI scheme check in the world | the UI is rebuilt continuously | `h_ingame_update` ([world UI](#world-ui)) |
+| the player action dispatcher | skills are not executed | `h_slot20`, `h_slot25` ([skills](#skills)) |
+| the “Input Method” list | mouse is selected | `h_set_sel` ([game options](game-options.md#selection-in-the-list)) |
+| accepting the options (“Save”) | writes mouse | `h_setting` ([game options](game-options.md#save-and-cancel)) |
+| the “Input” options tab | mouse items are shown, controller settings are hidden | `h_page_update` ([game options](game-options.md#the-input-tab)) |
+| the input mode message | names mouse | `h_toast` ([game options](game-options.md#the-input-mode-message)) |
+
+The library itself reads the setting as stored: `setting_mode` calls `CFG_GET`, a core target.
+
+## Mode switching
+
+### Library modes
+
+- `pad_mode` is the selected mode: controller or mouse. Its initial value is the mode at game start; after that only
+  the choice in the game options changes it. The library writes the value of `pad_mode` to the `gamepadMode`
+  preference, where the app reads it.
+- `kb_mode` is the input mode the game returns to when controller mode is disabled: 1 or 4.
+
+### Input handler
+
+In the game, input switching is done by the input handler, an object with the `HANDLER_VT` vtable:
+
+| Method | When the game calls it | Hook |
+|---|---|---|
+| 0 | when any setting changes | `h_setting` |
+| 10 “switch to controller” | every frame on the main thread, except in the world with two players | `h_to_pad` (calls from other threads go straight to the original) |
+| 11 “switch to mouse” | on mouse or keyboard input | `h_to_kb`: while the game is on the controller, mouse and keyboard input does not switch it |
+| 13 automatic assignment of player 1's controller | in the world, every frame before method 10 | `h_pad_auto`: with two players, runs the enabling step instead of method 10 ([co-op](controllers.md#enabling-step-in-co-op)) |
+
+The game never switches to the controller by itself: method 10 first asks whether the mode is supported, and on the
+Mac only 1 and 4 are.
+
+### Enabling steps
+
+The switch is done by `pad_step`, from `h_to_pad`, or in co-op from `h_pad_auto`. It performs one step per call, so that
+the game can process the previous one:
+
+1. **Show the controller to the game:** notify the manager's “connected” listeners; the game creates its controller
+   objects.
+2. **Assign the controller to the player** (`PAD_ASSIGN`): the game accepts input only from an assigned device.
+3. **Change the input mode** (`set_mode` → `SET_MODE(2)`): the listeners rebuild the open panels, and the world session
+   tells the server the new mode ([entering the world](#entering-the-world-and-changing-areas)).
+4. **Set the player's input mode** (`player_mode`): the client uses it to choose the format of skill packets.
+
+Disabling the mode runs in reverse: input mode `kb_mode`, wait for the mouse scheme to be built
+([world UI](#world-ui)), remove the assignment, notify “disconnected”.
+
+With one player, no other controller and the game setting `auto_logout_on_controller_disconnect` off, physically
+disconnecting the controller disables the mode in the same order, and reconnecting enables it again; `pad_mode` does
+not change in either case. The other cases are in [controller disconnection](controllers.md#controller-disconnection).
+
+### Switching conditions
+
+- **Only from three known call sites.** The mode is enabled when the call comes from the login screen, character
+  selection or the world. `h_to_pad` identifies the call site by its return address.
+- **No sooner than one second after entering the world** (`SETTLE_S`), so as not to overlap the first UI build.
+  Entering the world with controller mode already enabled is described
+  [below](#entering-the-world-and-changing-areas).
+- **Not while screens or windows are open.** In the world (except on the first frame) the switch is postponed while
+  another screen is open above the world or while the world screen does not allow it. The game keeps a screen stack:
+  the world and the screens above it (the Start menu, windows; the Esc menu in mouse mode is not a screen but a panel
+  of the world UI).
+  - `overlay_open` checks that the top screen is not the world;
+  - `game_allows_switch` calls a method of the world screen itself: switching is forbidden while a menu or the chat is
+    open, during text input, and while an item is being dragged.
+
+> [!WARNING]
+> Changing the mode rebuilds the UI. Panels that are open at that moment dereference the root element without a check,
+> and the game crashes.
+
+### Writing the setting
+
+- If the switch was not started from the game options (at game start, or when the controller is reconnected),
+  `set_mode` writes the mode to the setting the same way the game does (`SAVE_PREV`, `SET_PREF`).
+- If the setting already holds the target mode, the write is skipped. Otherwise the options panel would see a
+  difference from its snapshot and show the “Save” and “Cancel” buttons.
+- The library's own writes to the setting (`set_mode`, `set_scheme`, `cfg_write`) are made with the `switching` flag
+  set: `h_setting` uses the flag to tell them from the player's choice.
+
+## World UI
+
+The in-game state update (`INGAME_UPDATE`, method 2 of the `INGAME_VT` vtable) is called every frame. On a timer
+(`OFF_WORLD_UI_TIMER`) it compares the scheme of the built UI with the scheme derived from the setting and rebuilds the
+UI if they differ. With the controller, scheme 1 is built, but the setting yields 0, so the UI would be rebuilt
+continuously.
+
+`h_ingame_update` hooks this update:
+
+- while the game is not on the controller and the controller scheme is not built, it calls the original function
+  unchanged;
+- otherwise it counts down the check delay, runs the check by its own rules, calls the UI build scheduler
+  (`PLANNER_GET`, `PLANNER_TICK`) and passes control to the rest of the update (`INGAME_UPDATE_REST`).
+
+The rules of the check:
+
+- in controller mode it builds scheme 1 once and then skips the check;
+- after the mode is disabled it builds scheme 0 once; until that build finishes, `h_to_pad` does not remove the
+  assignment;
+- any build starts only when no other screen is above the world;
+- after the mode is enabled in the world, the controller scheme is built only when the previous build has finished
+  (`OFF_WORLD_UI_READY`): two concurrent builds crash the game;
+- on disabling, the input mode changes first (the panels rebuild while the controller scheme is still built), and the
+  mouse scheme is built afterwards.
+
+> [!WARNING]
+> If disabling runs in the opposite order, the panels are notified while the UI has no root, and the game crashes.
+
+The calls to the original update are wrapped in an exception handler
+([packet parse errors](library.md#packet-parse-errors)).
+
+## Entering the world and changing areas
+
+### World session
+
+A world session is the connection to an area server. It is created on entering an area and destroyed on leaving it;
+it holds the player object, which has its own input mode byte.
+
+When a session is created, it:
+
+- sets the player's input mode to the current one;
+- adds its record (`SESS_LISTENER_VT`) to the `SET_MODE` listener list. On every mode change this record sends packet
+  539 with the new mode to the server.
+
+The hooks on the record's methods remember the session (`h_sess_notify`) and forget it when the record is destroyed
+(`h_sess_dtor`, `h_sess_ddtor`), setting the `zone_reset` flag. The flag makes `h_to_pad` treat the next frame as the
+first frame of a new world. The session is needed for skills and for the player's input mode.
+
+### Entering already on the controller
+
+When the world is entered with controller mode already enabled, the mode does not change: the server is not told
+about the controller, and the library does not learn the session. So on the first frame of the world `h_to_pad` calls
+`sess_announce`:
+
+1. it finds the session record in the `SET_MODE` listener list (the list address is taken from the code of
+   `SET_MODE`);
+2. it calls the record's notify method with the old mode `kb_mode` and the new mode 2; the input mode itself does not
+   change.
+
+If the list has no session record, the input mode goes back to mouse on the first frame, the UI is built with the
+mouse scheme, and controller mode is enabled the normal way ([enabling steps](#enabling-steps)).
+
+### First UI build
+
+The first UI build is started by the check in the in-game update, which runs before `h_to_pad` in every frame. So
+`h_ingame_update` waits for the decision of `h_to_pad` for this world and then builds the UI once, directly with the
+controller scheme. If no decision arrives within 2 seconds, the mouse scheme is built first and the controller scheme
+after it.
+
+### Changing areas
+
+When the area changes, the session is created anew and the same steps run for the new world.
+
+## Skills
+
+### Why skills are not executed
+
+The player controller handler (`PLAYER_VT[20]`) passes button presses to the action dispatcher, which rejects them if
+the scheme of the built UI differs from the scheme derived from the setting. With the controller, scheme 1 is built
+and the setting yields 0, so controller skills are not executed, and the game gives no indication of it.
+
+The built scheme is stored in the scheme object (its address is in the in-game state at `OFF_WORLD_HUD`) as a scheme
+byte and a “scheme is set” byte.
+
+### Scheme substitution
+
+- For the duration of the handler call, `h_slot20` writes “scheme is set, scheme 0” there, which makes the
+  dispatcher's check pass, and restores the real values right after the call.
+- Action execution (`PLAYER_VT[25]`) calls UI panels that read the same scheme. So `h_slot25` restores the real scheme
+  for the duration of the execution and then puts 0 back.
+
+### When the scheme is not substituted
+
+- **While the D-pad, Start, Back, L3 or R3 is pressed** (byte 0 of the state). The handler processes these buttons
+  itself, without the dispatcher, and calls UI panels directly. A panel that sees the substituted scheme 0 takes the
+  mouse branch and accesses an element that does not exist in the controller UI, through a null pointer.
+- **If the handler's `OFF_PLAYER_INPUT_IDLE` byte is non-zero:** in this state the handler returns immediately without
+  processing the buttons.
+- **While there is no session** and **while the controller scheme is not built.**
+
+> [!NOTE]
+> The buttons of byte 0 do not need the dispatcher's check, but a skill pressed at the same time as one of them is not
+> executed.
+
+## Cursor and mouse
+
+In controller mode the game does not hide the system cursor and highlights the elements under it. While the game is on
+the controller and the game app is active:
+
+- a timer (`cursor_tick`) hides the cursor;
+- an AppKit event filter drops mouse and trackpad events.

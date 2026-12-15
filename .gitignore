@@ -1,0 +1,5 @@
+# сборка
+build/
+dist/
+
+.DS_Store
