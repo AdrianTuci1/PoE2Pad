@@ -128,6 +128,8 @@ the witness itself) is treated as not found, which disables its part.
 7. A chat message that links an item.
 8. The inventory after several area changes, with two controllers connected; switching the controller (L3 + R3);
    local co-op, if a second controller is available.
+9. Build plans, if there are any (files in `Preferences/BuildPlanner`): the plan list in the skills window shows them
+   and the selection in a gem panel does not jump; `Client.txt` has one `Successfully loaded build` line per plan.
 
 ## Targets found, but support does not work
 

@@ -3,7 +3,8 @@
 [← Contents](README.md) · [Русский](../ru/library.md)
 
 How the library gets into the game, which parts it is split into, which rules its code follows, how it keeps the game
-from terminating on packets the client could not parse, and what goes into the log.
+from terminating on packets the client could not parse, how it works around the endless reloading of build plans,
+and what goes into the log.
 
 ## Loading
 
@@ -36,9 +37,8 @@ The `start` function is marked as a library constructor and runs when the librar
    slots: `mprotect` makes the memory page writable for the write and then restores the protection.
 
    If the core is not found, the slots do not match or a slot write fails, `inactive` writes mouse to `gamepadMode` and
-   deletes the players
-   file: otherwise the app would show the start mode and the players of the previous launch while the library does
-   nothing.
+   deletes the players file: otherwise the app would show the start mode and the players of the previous launch while
+   no hooks are installed.
 4. The library subscribes to controller connect and disconnect notifications and starts the HID fallback, the mouse
    event filter, the cursor timer and the thread that writes the players' controller models for the app.
 
@@ -127,6 +127,25 @@ number of an unparsed packet is logged if the `PKT_HANDLER_VT` vtable is found a
 > The handler does not remove the cause. Use the packet number from the log to work out the packet format and fix the
 > parsing.
 
+## Build plans
+
+This part is not related to the controller either. The game watches its build plan folder (`Preferences/BuildPlanner`)
+and every plan file in it with `kqueue`: `EVFILT_VNODE` with `NOTE_DELETE`, `NOTE_WRITE`, `NOTE_EXTEND` and
+`NOTE_ATTRIB`. On any event it loads all plans again.
+
+On the Mac `NOTE_ATTRIB` events keep arriving on the plan files; the cause is not known. The game reloads the plans many
+times a second (about a thousand `[BuildPlanner] Successfully loaded build` lines a minute in the game's `Client.txt`).
+The plan list in the skills window stays empty, the selection in the gem panels jumps back to the first skill, and the
+plan icon in the skill tree flickers. Without plan files this does not happen. Without PoE2Pad the behavior is the same,
+and on Windows a plan is loaded once.
+
+`h_kevent` interposes `kevent` (the `__DATA,__interpose` section) and, in calls from the game's code, removes
+`NOTE_ATTRIB` from `EVFILT_VNODE` registrations, for all of the game's file watches, not only the plans. Only the
+reaction to attribute changes is lost: write, extend and delete events still reach the game. Calls from other libraries
+pass unchanged. The interposer uses no addresses found by signatures: it recognizes a call from the game's code by the
+bounds of the game's `__text` section. So it works even when the core is not found. The log line is `build plans: the
+game's file watch registered without NOTE_ATTRIB`.
+
 ## Log
 
 The log is `~/Library/Logs/PoE2Pad/gamepad.log`. It contains the result of the search and of the hooking, mode and UI
@@ -159,6 +178,7 @@ The lines are quoted in English.
 | `game settings: added "Controller" to the input method list (item N)` | the item is added; logged when the game options are opened |
 | `hooks installed (N)` | all slots matched and are hooked |
 | `world panel: unset object pointer cleared (…)` | a new world panel held leftover memory instead of a pointer, and the library set it to 0 ([world panel](input-mode.md#world-panel)) |
+| `build plans: the game's file watch registered without NOTE_ATTRIB` | the `kevent` interposer took effect ([build plans](#build-plans)) |
 
 #### Update needed for a new build
 
@@ -175,7 +195,7 @@ The update procedure is in [new game version](game-update.md#update-procedure).
 | `search: call site <name> — not found in function …, any call from the function counts` | the function is found but has changed near the call | find the call site in a disassembler, then update |
 | `search: manager stubs — N candidates, not found` | the manager vtable changed | update |
 | `search: offset <name> (…) — wrong instruction at <function>+0x…, disabling …` | the object layout may have changed | update; the generator gives the new value or position |
-| `core targets not found …` | no core; the library does nothing | update |
+| `core targets not found …` | no core; no hooks installed (only the `kevent` interposer works) | update |
 | `network disabled…`, `network: numbers of unparsed packets are not logged…`, `input mode change message disabled…` | the targets of the network part or of a separately enabled hook are not found | update |
 
 #### Other failures

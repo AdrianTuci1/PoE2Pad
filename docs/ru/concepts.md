@@ -84,6 +84,7 @@ assets/                    значок и фон DMG; готовые файлы
 | Экраны поверх мира | `overlay_open`, `game_allows_switch` | [условия переключения](input-mode.md#условия-переключения) |
 | Сессия, вход в мир, переключение | `h_sess_*`, `sess_announce`, `player_mode`, `h_to_pad` | [вход в мир](input-mode.md#вход-в-мир-и-смена-локации) |
 | Перехват ошибки разбора | `net_catch`, `guarded` | [ошибки разбора пакетов](library.md#ошибки-разбора-пакетов) |
+| Планы сборок | `h_kevent` | [планы сборок](library.md#планы-сборок) |
 | Схема интерфейса, умения | `h_ingame_update`, `set_scheme`, `h_slot20`, `h_slot25` | [интерфейс мира](input-mode.md#интерфейс-мира), [умения](input-mode.md#умения) |
 | Указатель панели мира | `panel_init` | [панель мира](input-mode.md#панель-мира) |
 | Способ ввода в настройках игры | `h_setting`, `setting_mode`, `h_add_item`, `h_set_sel`, `h_page_update`, `h_toast` | [настройки игры](game-options.md) |

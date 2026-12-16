@@ -138,6 +138,7 @@
 "UI scheme: mouse (entering the world)" = "схема интерфейса: мышь (вход в мир)";
 "UI scheme: mouse built" = "схема интерфейса: мышь собрана";
 "world panel: unset object pointer cleared (0x%llx)" = "панель мира: незаполненный указатель на объект обнулён (0x%llx)";
+"build plans: the game's file watch registered without NOTE_ATTRIB" = "планы сборок: наблюдение игры за файлами установлено без NOTE_ATTRIB";
 "worker" = "рабочий";
 "world update" = "обновление мира";
 "world update (tail)" = "обновление мира (хвост)";

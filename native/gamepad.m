@@ -46,6 +46,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/event.h>
 #include <dlfcn.h>
 #include <unistd.h>
 #include <wchar.h>
@@ -1475,6 +1476,37 @@ static uint64_t h_page_update(uint8_t *page, float a, float b) {
     }
     return r;
 }
+
+// ---------- Build plans: watching the plan files ----------
+// The game watches its build plan folder (Preferences/BuildPlanner) and every plan file in it with kqueue
+// (EVFILT_VNODE, NOTE_DELETE | NOTE_WRITE | NOTE_EXTEND | NOTE_ATTRIB) and reloads all plans on any event. On the Mac
+// NOTE_ATTRIB keeps arriving on the plan files (why is not established), so the plans reload many times a second: the
+// plan list stays empty and the gem panels keep jumping to the first skill. The game's vnode watches are registered
+// without NOTE_ATTRIB, all of them, not only the plans': only attribute changes stop being noticed; a plan is still
+// reloaded when it is written, extended or deleted. Calls from other images pass unchanged. The library's own image
+// is not interposed, so the calls below are the real kevent.
+static int h_kevent(int kq, const struct kevent *ch, int nch, struct kevent *ev, int nev, const struct timespec *to) {
+    static __thread struct kevent *buf;
+    static __thread int cap;
+    int k = nch;  // first entry to change; nch: none
+    if (nch > 0 && in_text((uint64_t)__builtin_return_address(0)))
+        for (k = 0; k < nch && !(ch[k].filter == EVFILT_VNODE && (ch[k].fflags & NOTE_ATTRIB)); k++) {}
+    if (k >= nch) return kevent(kq, ch, nch, ev, nev, to);
+    if (nch > cap) {
+        struct kevent *b = realloc(buf, (size_t)nch * sizeof *b);
+        if (!b) return kevent(kq, ch, nch, ev, nev, to);
+        buf = b;
+        cap = nch;
+    }
+    memcpy(buf, ch, (size_t)nch * sizeof *buf);
+    for (int i = k; i < nch; i++)
+        if (buf[i].filter == EVFILT_VNODE) buf[i].fflags &= ~(uint32_t)NOTE_ATTRIB;
+    static _Atomic bool told;
+    if (!atomic_exchange(&told, true)) say(tr("build plans: the game's file watch registered without NOTE_ATTRIB"));
+    return kevent(kq, buf, nch, ev, nev, to);
+}
+__attribute__((used, section("__DATA,__interpose"))) static struct { const void *repl, *orig; } kevent_interpose[] = {
+    {(const void *)h_kevent, (const void *)kevent}};
 
 // ---------- Installing the hooks ----------
 // Slots are written only if every one of them holds exactly the expected function; otherwise nothing is touched.
