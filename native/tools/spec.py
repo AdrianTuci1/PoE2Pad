@@ -15,7 +15,7 @@ FUNCS = {
  # Witness functions: the library does not call them; field offsets are checked against their code (OFFSETS).
  "MGR_LINK": 0x1036E2F60, "SESS_CREATE": 0x101ECE940, "HUD_SCHEME": 0x103921788, "SCREEN_ACTIVE": 0x101F0D104,
  "SCREENS_DRAW": 0x101F0E844, "PAGE_VIS": 0x1012801A0, "STREAM_READ": 0x1031F1A80, "PKT_LOOP": 0x1031F12E8,
- "WORLD_LOOKUP": 0x1000E5DA4,
+ "WORLD_LOOKUP": 0x1000E5DA4, "PANEL_RESET": 0x1019475CC, "PANEL_SELECT": 0x1019381F8,
 }
 # Field offsets of the game objects the library works with: name -> (function, instruction position in it[, guard]).
 # The generator reads the value from that game instruction and writes it to sigs_gen.h as OFF_<name>. At load the
@@ -60,6 +60,10 @@ OFFSETS = {
  "STREAM_RING_END": ("STREAM_READ", 0x48, "PKT_HANDLE"), "STREAM_WAIT": ("STREAM_READ", 0x18, "PKT_HANDLE"),
  "STREAM_LAST_PID": ("PKT_LOOP", 0x164, "PKT_HANDLE"),
  "PARSE_ERROR_STREAM": ("STREAM_READ", 0x160, "PKT_HANDLE"),
+ # in-game state -> world panel (recreated with each area); in the panel: the current object (atomic pointer), its
+ # number and the mutex the game writes them under
+ "WORLD_PANEL": ("PANEL_RESET", 0x0), "PANEL_SEL": ("PANEL_RESET", 0x10), "PANEL_SEL_ID": ("PANEL_RESET", 0xC),
+ "PANEL_LOCK": ("PANEL_SELECT", 0xA0, "PANEL_RESET"),
 }
 # Call sites, as return addresses: the calls of the input handler's [10] (world, login, character selection) and
 # places in the options code.

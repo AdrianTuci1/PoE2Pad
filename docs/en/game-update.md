@@ -126,8 +126,8 @@ the witness itself) is treated as not found, which disables its part.
 6. Changing the mode with the inventory and a menu open: the switch is postponed until they are closed, and the game
    does not crash.
 7. A chat message that links an item.
-8. The inventory with two controllers connected; switching the controller (L3 + R3); local co-op, if a second
-   controller is available.
+8. The inventory after several area changes, with two controllers connected; switching the controller (L3 + R3);
+   local co-op, if a second controller is available.
 
 ## Targets found, but support does not work
 

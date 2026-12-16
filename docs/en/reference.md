@@ -47,7 +47,7 @@ How to recognize a target in the disassembly of a new build when its signature d
 | `PAGE_UPDATE`, `PAGE_LISTEN`, `PAGE_VIS` | the “Input” tab | `OPT_PAGE_VT[45]`, `[169]`; `PAGE_VIS` sets the visibility by input mode |
 | `ROW_HIDE`, `SET_VISIBLE` | visibility of rows and elements | called from `PAGE_VIS` |
 | `TOAST_LISTEN`, `TOAST_THUNK`, `MODE_TOAST` | the input mode message | the settings listener in the world UI, its thunk (`TOAST_VT[0]`) and the function that shows the `GameInputModeChanged` string |
-| `MGR_LINK`, `SESS_CREATE`, `HUD_SCHEME`, `SCREEN_ACTIVE`, `SCREENS_DRAW`, `WORLD_LOOKUP`, `STREAM_READ`, `PKT_LOOP` | offset witnesses | linking the manager to the input system, session creation, reading the UI scheme, screen stack methods, getting the world from the screen stack, reading from the receive stream, the packet parse loop |
+| `MGR_LINK`, `SESS_CREATE`, `HUD_SCHEME`, `SCREEN_ACTIVE`, `SCREENS_DRAW`, `WORLD_LOOKUP`, `STREAM_READ`, `PKT_LOOP`, `PANEL_RESET`, `PANEL_SELECT` | offset witnesses | linking the manager to the input system, session creation, reading the UI scheme, screen stack methods, getting the world from the screen stack, reading from the receive stream, the packet parse loop, resetting and selecting the world panel's object |
 
 ### Call sites
 
@@ -82,5 +82,6 @@ The signatures do not check the ClientStrings numbers of `GameInputTypeGamepad` 
 | dropdown | `DROPDOWN_ITEMS`, `DROPDOWN_ITEMS_END` | `ADD_ITEM` | core |
 | “Input” tab | `PAGE_ROWS`, `PAGE_ROW_*`, `PAGE_AIM_LIST`, `PAGE_KEYS_TABLE`, `PAGE_PAD_*` | `PAGE_VIS` | core |
 | receive stream | `STREAM_*`, `PARSE_ERROR_STREAM` | `STREAM_READ`, `PKT_LOOP` | network |
+| world panel | `WORLD_PANEL`, `PANEL_SEL`, `PANEL_SEL_ID`, `PANEL_LOCK` | `PANEL_RESET`, `PANEL_SELECT` | [the panel fix](input-mode.md#world-panel) |
 
 The other numbers in the code are listed in [constraints](library.md#constraints).

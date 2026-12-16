@@ -136,6 +136,8 @@ rm -rf $S
 [ -d /Volumes/PoE2Pad ] && hdiutil detach -quiet /Volumes/PoE2Pad
 MNT=$(hdiutil attach -noautoopen -noverify $RW | awk -F'\t' '/\/Volumes\// {print $NF}')
 [ "$MNT" = /Volumes/PoE2Pad ] || { echo "the DMG volume is mounted at $MNT, not /Volumes/PoE2Pad" >&2; hdiutil detach -quiet "$MNT"; exit 1; }
+# Finder learns about a newly mounted volume with a delay (up to a few seconds): wait until it sees the disk.
+for i in {1..20}; do osascript -e 'tell application "Finder" to exists disk "PoE2Pad"' | grep -q true && break; sleep 0.5; done
 osascript <<EOF
 tell application "Finder"
   tell disk "PoE2Pad"

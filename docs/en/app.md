@@ -155,10 +155,6 @@ The library writes the controller models of players 1 and 2 to the file
 - The game's main thread only stores the players' controller IDs.
 - If the hooks are not installed, the library deletes the file.
 
-> [!WARNING]
-> Do not move this work into a game frame: there it makes the game crash when the inventory is opened. The cause is not
-> known.
-
 ## Translations
 
 The strings in `main.swift` are in English and serve as translation keys (`L("…")`). The translations are in

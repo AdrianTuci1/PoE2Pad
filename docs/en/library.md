@@ -84,9 +84,8 @@ Rules that all library code follows, and new code must follow too.
 - **Two UI builds never run at the same time.**
 - **The library writes the game setting only when it differs**, and only with the `switching` flag set.
 - **New code writes no files and no macOS preferences from a game frame.** A separate thread writes the players'
-  controller models for the app: in a frame this work makes opening the inventory crash
-  ([details](app.md#preferences-and-the-players-file)). The current exceptions are the log (`say`) and `gamepadMode`
-  on a choice in the game options (`write_pref` from `h_setting`).
+  controller models for the app ([details](app.md#preferences-and-the-players-file)). The current exceptions are the
+  log (`say`) and `gamepadMode` on a choice in the game options (`write_pref` from `h_setting`).
 - **The code contains no game addresses.** `resolver.h` finds the addresses, and the field offsets are `OFF_*` from
   `sigs_gen.h`; the few exceptions are listed below.
 
@@ -96,6 +95,9 @@ The only numbers written literally in `gamepad.m` are:
 - the label string numbers `LABEL_PAD` and `LABEL_WASD`;
 - the memory allocator tag;
 - the engine's controller state format and standard C++ layouts (`shared_ptr`, `std::exception`, `type_info`);
+- the world panel's "nothing selected" number `PANEL_SEL_NONE` (125): the instruction holding it is part of the
+  `PANEL_RESET` signature, so with another number the panel fix turns itself off
+  ([world panel](input-mode.md#world-panel));
 - the header of the listener lists (`list[0]`, `list[1]`, the record at `list + 8`);
 - the size of a dropdown item (16 bytes);
 - the assignment flag in the result of `PAD_OF` and in the argument of `PAD_ASSIGN` (bit 32).
@@ -156,6 +158,7 @@ The lines are quoted in English.
 | `input method in game settings: dropdown vtables N` | the dropdown vtables are found |
 | `game settings: added "Controller" to the input method list (item N)` | the item is added; logged when the game options are opened |
 | `hooks installed (N)` | all slots matched and are hooked |
+| `world panel: unset object pointer cleared (…)` | a new world panel held leftover memory instead of a pointer, and the library set it to 0 ([world panel](input-mode.md#world-panel)) |
 
 #### Update needed for a new build
 

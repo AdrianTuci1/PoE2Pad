@@ -147,6 +147,24 @@ The rules of the check:
 The calls to the original update are wrapped in an exception handler
 ([packet parse errors](library.md#packet-parse-errors)).
 
+### World panel
+
+The in-game state has a panel (`OFF_WORLD_PANEL`) that the game makes anew on entering the world and on every area
+change. The panel holds an atomic pointer to its current object (`OFF_PANEL_SEL`) and that object's number
+(`OFF_PANEL_SEL_ID`). The game writes both together, under the panel's mutex (`OFF_PANEL_LOCK`). Number 125 means
+"nothing selected", and the pointer is 0 with it.
+
+The panel's constructor does not set the pointer, so it keeps whatever the memory held before. When the inventory
+opens, the game reads that as a pointer and crashes. This does not happen every time, only when the memory given to the
+new panel held other data.
+
+`panel_init` is called from `h_ingame_update` twice: at the start of the update and right after the planner tick
+(`PLANNER_TICK`). If a task run in that tick makes the new panel, the panel is handled in the same frame. When a new
+panel first appears, `panel_init` takes the panel's mutex and, if the number is still 125, sets the pointer to 0, as the
+game's own reset (`PANEL_RESET`) does. If the mutex is held, the check is repeated on the next call. The pointer does
+not own the object (the panel's cache holds the objects), so clearing it frees nothing. The log line is `world panel:
+unset object pointer cleared (…)`.
+
 ## Entering the world and changing areas
 
 ### World session

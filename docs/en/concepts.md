@@ -87,6 +87,7 @@ The app uses the `local.poe2pad` identifier to tell its library from the real on
 | Session, world entry, switching | `h_sess_*`, `sess_announce`, `player_mode`, `h_to_pad` | [entering the world](input-mode.md#entering-the-world-and-changing-areas) |
 | Catching parse errors | `net_catch`, `guarded` | [packet parse errors](library.md#packet-parse-errors) |
 | UI scheme, skills | `h_ingame_update`, `set_scheme`, `h_slot20`, `h_slot25` | [world UI](input-mode.md#world-ui), [skills](input-mode.md#skills) |
+| World panel pointer | `panel_init` | [world panel](input-mode.md#world-panel) |
 | Input mode in the game options | `h_setting`, `setting_mode`, `h_add_item`, `h_set_sel`, `h_page_update`, `h_toast` | [game options](game-options.md) |
 | Players' controller models for the app | `players_thread`, `players_start` | [app](app.md#preferences-and-the-players-file) |
 | Installing the hooks | `matches`, `write_slots`, cursor, the `start` constructor | [loading](library.md#loading), [cursor](input-mode.md#cursor-and-mouse) |

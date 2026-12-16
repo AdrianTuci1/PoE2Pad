@@ -47,7 +47,7 @@
 | `PAGE_UPDATE`, `PAGE_LISTEN`, `PAGE_VIS` | страница «Ввод» | `OPT_PAGE_VT[45]`, `[169]`; `PAGE_VIS` расставляет видимость по способу ввода |
 | `ROW_HIDE`, `SET_VISIBLE` | видимость строк и элементов | вызываются из `PAGE_VIS` |
 | `TOAST_LISTEN`, `TOAST_THUNK`, `MODE_TOAST` | сообщение о смене способа | подписчик настроек в интерфейсе мира, его переходник (`TOAST_VT[0]`) и показ строки `GameInputModeChanged` |
-| `MGR_LINK`, `SESS_CREATE`, `HUD_SCHEME`, `SCREEN_ACTIVE`, `SCREENS_DRAW`, `WORLD_LOOKUP`, `STREAM_READ`, `PKT_LOOP` | свидетели смещений | связывание менеджера с системой ввода, создание сессии, чтение схемы интерфейса, методы стека экранов, получение мира из стека экранов, чтение из потока приёма, цикл разбора пакетов |
+| `MGR_LINK`, `SESS_CREATE`, `HUD_SCHEME`, `SCREEN_ACTIVE`, `SCREENS_DRAW`, `WORLD_LOOKUP`, `STREAM_READ`, `PKT_LOOP`, `PANEL_RESET`, `PANEL_SELECT` | свидетели смещений | связывание менеджера с системой ввода, создание сессии, чтение схемы интерфейса, методы стека экранов, получение мира из стека экранов, чтение из потока приёма, цикл разбора пакетов, сброс и выбор объекта панели мира |
 
 ### Точки вызова
 
@@ -82,5 +82,6 @@
 | выпадающий список | `DROPDOWN_ITEMS`, `DROPDOWN_ITEMS_END` | `ADD_ITEM` | основа |
 | страница «Ввод» | `PAGE_ROWS`, `PAGE_ROW_*`, `PAGE_AIM_LIST`, `PAGE_KEYS_TABLE`, `PAGE_PAD_*` | `PAGE_VIS` | основа |
 | поток приёма | `STREAM_*`, `PARSE_ERROR_STREAM` | `STREAM_READ`, `PKT_LOOP` | сеть |
+| панель мира | `WORLD_PANEL`, `PANEL_SEL`, `PANEL_SEL_ID`, `PANEL_LOCK` | `PANEL_RESET`, `PANEL_SELECT` | [исправление панели](input-mode.md#панель-мира) |
 
 Остальные числа в коде перечислены в [ограничениях](library.md#ограничения).

@@ -85,6 +85,7 @@ assets/                    значок и фон DMG; готовые файлы
 | Сессия, вход в мир, переключение | `h_sess_*`, `sess_announce`, `player_mode`, `h_to_pad` | [вход в мир](input-mode.md#вход-в-мир-и-смена-локации) |
 | Перехват ошибки разбора | `net_catch`, `guarded` | [ошибки разбора пакетов](library.md#ошибки-разбора-пакетов) |
 | Схема интерфейса, умения | `h_ingame_update`, `set_scheme`, `h_slot20`, `h_slot25` | [интерфейс мира](input-mode.md#интерфейс-мира), [умения](input-mode.md#умения) |
+| Указатель панели мира | `panel_init` | [панель мира](input-mode.md#панель-мира) |
 | Способ ввода в настройках игры | `h_setting`, `setting_mode`, `h_add_item`, `h_set_sel`, `h_page_update`, `h_toast` | [настройки игры](game-options.md) |
 | Модели контроллеров игроков для приложения | `players_thread`, `players_start` | [приложение](app.md#настройки-и-файл-игроков) |
 | Установка подмен | `matches`, `write_slots`, курсор, конструктор `start` | [загрузка](library.md#загрузка), [курсор](input-mode.md#курсор-и-мышь) |

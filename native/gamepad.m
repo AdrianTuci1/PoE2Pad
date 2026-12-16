@@ -582,9 +582,7 @@ static unsigned live_mask(void) {  // connected controllers, bit id - 1
 }
 // The controllers the game sees (bit id - 1), set on the main thread every frame (update_shown): the players'
 // controllers, and in character selection another one while a button on it is pressed: that press makes the game
-// assign it to the second player. A controller the game was told about but no player uses leaves the game with a stale
-// device after its disconnect notification (or sends it down local co-op paths while shown): opening the inventory in
-// the world crashes.
+// assign it to the second player.
 static _Atomic unsigned shown;
 static bool is_ours(const uint32_t *id) {
     return id && visible() && *id >= 1 && *id <= PAD_MAX && (atomic_load(&shown) & live_mask() & (1u << (*id - 1)));
@@ -733,8 +731,8 @@ static void update_shown(bool select) {
     atomic_store(&shown, m & live);
 }
 // For the app: the model of each player's controller, one per line, in ~/Library/Application Support/PoE2Pad/players, to
-// label the menu rows. Done by a thread of the library's own, never in a game frame: there this work makes opening the
-// inventory crash (cause unknown). The main thread only stores the players' controller ids (p0_dev, p1_dev).
+// label the menu rows. Done by a thread of the library's own, not in a game frame; the main thread only stores the
+// players' controller ids (p0_dev, p1_dev).
 static char players_dir[PATH_MAX], players_path[PATH_MAX], players_tmp[PATH_MAX];
 static void *players_thread(void *arg) {
     char last[2][48] = {"\x01", ""};  // differs from any real value: the first check writes
@@ -1149,7 +1147,32 @@ static bool built_controller_ui(uint8_t *gs) {
     uint8_t *h = *(uint8_t **)(gs + OFF_WORLD_HUD);
     return (p1 & 0xFF00000000ULL) && (uint64_t)h > 0x1000 && h[OFF_HUD_SCHEME_SET] && h[OFF_HUD_SCHEME] == 1;
 }
+// The world panel ([gs+WORLD_PANEL], made anew with each area) keeps an atomic pointer to its current object
+// (PANEL_SEL) that its constructor leaves unset: whatever the memory held is read as a pointer when the inventory
+// opens, and the game crashes. The game's own reset (PANEL_RESET) writes 0 there and PANEL_SEL_NONE into the object
+// number (PANEL_SEL_ID); the panel's writer sets both together under the panel's mutex (PANEL_LOCK). A new panel whose
+// number is still PANEL_SEL_NONE gets that 0, under the same mutex. The pointer does not own the object (the panel's
+// cache does). Checked at the start of the world update and right after the planner tick: a panel made by a task run
+// in that tick is handled in the same frame.
+#define PANEL_SEL_NONE 125  // the number PANEL_RESET writes: the instruction is part of its signature
+static void panel_init(uint8_t *gs) {
+    if (!RES_OK(PANEL_RESET)) return;
+    static uint8_t *done;  // the new panel is made while the old one still exists, so two panels in a row differ
+    uint8_t *p = *(uint8_t **)(gs + OFF_WORLD_PANEL);
+    if (!p || p == done) return;
+    pthread_mutex_t *m = (pthread_mutex_t *)(p + OFF_PANEL_LOCK);
+    if (pthread_mutex_trylock(m)) return;  // held by the game: try on the next call
+    done = p;
+    _Atomic uint64_t *sel = (_Atomic uint64_t *)(p + OFF_PANEL_SEL);
+    uint64_t v = atomic_load(sel);
+    if (v && *(int32_t *)(p + OFF_PANEL_SEL_ID) == PANEL_SEL_NONE) {
+        atomic_store(sel, 0);
+        say(tr("world panel: unset object pointer cleared (0x%llx)"), (unsigned long long)v);
+    }
+    pthread_mutex_unlock(m);
+}
 static uint64_t h_ingame_update(uint8_t *gs, void *a2, float dt) {
+    panel_init(gs);
     // mode2: the input mode is the controller; m2: also with the controllers shown. When the last controller is gone, m2 is
     // false at once while the mode is still 2 until h_to_pad switches it (later if a window is open).
     bool mode2 = get_mode() == 2, m2 = visible() && mode2;
@@ -1162,7 +1185,11 @@ static uint64_t h_ingame_update(uint8_t *gs, void *a2, float dt) {
     if (mouse_pending == gs && *(gs + OFF_WORLD_UI_READY)) { mouse_pending = NULL; say(tr("UI scheme: mouse built")); }
     // Mode 2 in a world that is not ready (entered from a menu on the controller): the original check would rebuild
     // the UI endlessly, so the scheme is managed here.
-    if (!pad && !ours && !mode2) return guarded((uint64_t (*)(uint8_t *, void *, float))G(INGAME_UPDATE), gs, a2, dt, tr("world update"));
+    if (!pad && !ours && !mode2) {
+        uint64_t r = guarded((uint64_t (*)(uint8_t *, void *, float))G(INGAME_UPDATE), gs, a2, dt, tr("world update"));
+        panel_init(gs);  // the original update includes the planner tick
+        return r;
+    }
     float *timer = (float *)(gs + OFF_WORLD_UI_TIMER);
     bool check = true;
     if (*timer > 0) {
@@ -1208,6 +1235,7 @@ static uint64_t h_ingame_update(uint8_t *gs, void *a2, float dt) {
         }
     }
     ((void (*)(void *))G(PLANNER_TICK))(((void *(*)(void))G(PLANNER_GET))());
+    panel_init(gs);
     return guarded((uint64_t (*)(uint8_t *, void *, float))G(INGAME_UPDATE_REST), gs, a2, dt, tr("world update (tail)"));
 }
 

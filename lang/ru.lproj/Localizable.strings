@@ -137,6 +137,7 @@
 "UI scheme: mouse" = "схема интерфейса: мышь";
 "UI scheme: mouse (entering the world)" = "схема интерфейса: мышь (вход в мир)";
 "UI scheme: mouse built" = "схема интерфейса: мышь собрана";
+"world panel: unset object pointer cleared (0x%llx)" = "панель мира: незаполненный указатель на объект обнулён (0x%llx)";
 "worker" = "рабочий";
 "world update" = "обновление мира";
 "world update (tail)" = "обновление мира (хвост)";

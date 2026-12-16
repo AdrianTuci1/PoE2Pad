@@ -71,12 +71,8 @@ On the Mac the manager's methods are stubs that report no devices. The library h
 - on the character selection screen, the other connected controllers, but only while a button is pressed on them: this
   is how the second player joins ([co-op](#local-co-op)).
 
-Why the game is not shown every connected controller:
-
-- **in the world**, a connected controller with no player assigned sends the game down the local co-op code paths, and
-  opening the inventory crashes;
-- **in mouse mode** the controllers are hidden from the game: when the game sees them, it builds extra UI elements on
-  worker threads at world entry, which is an unnecessary source of race conditions.
+In mouse mode the controllers are hidden from the game: when the game sees them, it builds extra UI elements on worker
+threads at world entry, which is an unnecessary source of race conditions.
 
 The exception is the device list request from the options tab
 ([game options](game-options.md#availability-of-the-item)): in mouse mode it gets every physically connected
