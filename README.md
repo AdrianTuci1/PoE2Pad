@@ -35,8 +35,8 @@ button prompts, the character moves with the sticks and uses skills with the but
 - A Mac with Apple Silicon, macOS 13 or newer.
 - Path of Exile 2 from [pathofexile2.com](https://pathofexile2.com) or Steam. PoE2Pad finds the game by itself; if there are
   several copies or it was not found, choose it in the menu ("Choose Game…").
-- Tested with game build 27404403. Newer builds usually work without an update; if not, see
-  [Troubleshooting](#troubleshooting).
+- Tested with game version 1.0.0cc (build 27464856). Newer builds usually work without an update;
+  if not, see [Troubleshooting](#troubleshooting).
 - A controller macOS recognises: Xbox, DualSense, DualShock 4, Pro Controller and compatible ones.
 
 ## Installation

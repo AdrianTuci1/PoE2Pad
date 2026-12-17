@@ -113,6 +113,7 @@
 "player controller handler" = "обработчик контроллера игрока";
 "player input mode: %d → %d" = "способ ввода игрока: %d → %d";
 "search: %s — %d matches, not found" = "поиск: %s — совпадений %d, не найдена";
+"search: %s — %d of %d signature instructions match" = "поиск: %s — совпало инструкций сигнатуры: %d из %d";
 "search: %s — address %llx (reference build %llx)" = "поиск: %s — адрес %llx (в сборке-образце %llx)";
 "search: %s — anchor %s not found" = "поиск: %s — якорь %s не найден";
 "search: %s — branch target does not match the signature" = "поиск: %s — цель перехода не совпала с сигнатурой";
@@ -125,7 +126,8 @@
 "search: could not parse the image" = "поиск: не удалось разобрать образ";
 "search: manager stubs — %d candidates, not found" = "поиск: заглушки менеджера — кандидатов %d, не найдены";
 "search: MGR_STUBS —%s" = "поиск: MGR_STUBS —%s";
-"search: offset %s (%d) — wrong instruction at %s+0x%x, disabling %s" = "поиск: смещение %s (%d) — в %s+0x%x не та инструкция, отключаю %s";
+"search: offset %s (%d) — no instruction in %s (reference build +0x%x), disabling %s" = "поиск: смещение %s (%d) — в %s нет инструкции (в сборке-образце +0x%x), отключаю %s";
+"search: offset %s — instruction at %s+0x%x (reference build +0x%x)" = "поиск: смещение %s — инструкция в %s+0x%x (в сборке-образце +0x%x)";
 "search: vtable %s — %d candidates, not found" = "поиск: таблица %s — кандидатов %d, не найдена";
 "search: vtable %s — address %llx (reference build %llx)" = "поиск: таблица %s — адрес %llx (в сборке-образце %llx)";
 "search: vtable MGR_VT — address %llx (reference build %llx)" = "поиск: таблица MGR_VT — адрес %llx (в сборке-образце %llx)";

@@ -7,8 +7,8 @@ works, and what to do when a new game version comes out.
 
 > [!NOTE]
 > This text contains no game addresses: they are in `native/tools/spec.py`. [Targets](concepts.md#target) have the same
-> names as in `spec.py` and in the code (`SET_MODE`, `INGAME_UPDATE`). Vtable slot numbers are given for build
-> 27404403.
+> names as in `spec.py` and in the code (`SET_MODE`, `INGAME_UPDATE`). Vtable slot numbers are given for version
+> 1.0.0cc (build 27464856).
 
 ## Why it exists
 

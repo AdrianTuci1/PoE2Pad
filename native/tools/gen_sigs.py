@@ -6,7 +6,8 @@ Needs only Python 3: function boundaries, calls and vtable slots are read from t
 LC_FUNCTION_STARTS, B/BL branches in __text, pointers in the data (LC_DYLD_CHAINED_FIXUPS).
 
 How a function is found: 0, by a unique masked signature of its start; 1, as the BL/B target in a unique anchor
-function; 3, from a vtable slot (the vtable is found by its other slots).
+function; 3, from a vtable slot (the vtable is found by its other slots). At load a signature selects the places that
+match its first nmin instructions, and of them the one that matches the most instructions in a row.
 Field offsets (OFFSETS in spec.py) are read from the code of a witness function and written to the header as OFF_<name>."""
 import bisect, collections, os, re, struct, sys
 
@@ -155,15 +156,39 @@ def find_matches(ws, ms, anchor):
         pos = tbytes.find(key, pos + 1)
     return res
 
+# A match at load needs the first nmin instructions of a signature: at least SIG_MINW (all of a shorter function), and
+# one more than any other place in this build matches in a row. A function that changed further on is still found,
+# and a place that only resembles it is not taken for it.
+SIG_MINW = 8
+def first_part(ws, ms, start):
+    """(nmin, anchor) of the signature of the function at start; the anchor is the rarest unmasked word among the
+    instructions every match is checked by. (len(ws), None) if there is no unmasked word to look up."""
+    n = len(ws)
+    cands = [i for i in range(n) if ms[i] == 0xFFFFFFFF]
+    if not cands: return n, None
+    base = max(min(SIG_MINW, n), cands[0] + 1)
+    anchor = min((i for i in cands if i < base), key=lambda i: freq.get(ws[i], 1 << 30))
+    rival = 0
+    for p in find_matches(ws[:base], ms[:base], anchor):
+        if taddr + 4 * p == start: continue
+        k = base
+        while k < n and p + k < len(text) and (text[p + k] & ms[k]) == (ws[k] & ms[k]): k += 1
+        rival = max(rival, k)
+    return min(n, max(base, rival + 1)), anchor
+
 def make_sig(start, size, maxw=32):
     n = min(maxw, size // 4)
     ws = [word_at(start + 4 * i) for i in range(n)]
     ms = mask_words(ws)
-    cands = [i for i in range(n) if ms[i] == 0xFFFFFFFF]
-    if not cands: return None
-    anchor = min(cands, key=lambda i: freq.get(ws[i], 1 << 30))
+    nmin, anchor = first_part(ws, ms, start)
+    if anchor is None: return None
     pos = find_matches(ws, ms, anchor)
-    return {"n": n, "w": ws, "m": ms, "anchor": anchor, "matches": [taddr + 4 * p for p in pos]}
+    return {"n": n, "nmin": nmin, "w": ws, "m": ms, "anchor": anchor, "matches": [taddr + 4 * p for p in pos]}
+
+def check_sig(start, size):
+    """Masked code of the whole function: checks a target found by a branch or in a vtable."""
+    n = max(1, size // 4); ws = [word_at(start + 4 * i) for i in range(n)]; ms = mask_words(ws)
+    return {"n": n, "nmin": first_part(ws, ms, start)[0], "w": ws, "m": ms, "anchor": 0, "matches": []}
 
 def bl_target(addr):
     w = word_at(addr)
@@ -240,12 +265,8 @@ for vt, (base, slots) in spec["VTABLES"].items():
 
 for s in syms:
     if s["method"] is None: report.append("CANNOT BE RESOLVED: " + s["name"])
-    if s["method"] == 3:   # masked signature of the target, for verification
-        n = max(1, s["size"] // 4); ws = [word_at(s["old"] + 4 * i) for i in range(n)]
-        s["sig"] = {"n": n, "w": ws, "m": mask_words(ws), "anchor": 0, "matches": []}
-    if s["method"] == 1 and s["sig"] is None:
-        n = max(1, s["size"] // 4); ws = [word_at(s["old"] + 4 * i) for i in range(n)]
-        s["sig"] = {"n": n, "w": ws, "m": mask_words(ws), "anchor": 0, "matches": []}
+    if s["method"] == 3 or (s["method"] == 1 and s["sig"] is None):   # masked signature of the target, for verification
+        s["sig"] = check_sig(s["old"], s["size"])
 
 # ---- call sites ----
 # A site is described by the instructions before it, the call included, masked like a signature. The library looks for
@@ -291,9 +312,24 @@ for k, a in enumerate(spec["MGR_STUBS"]):
 # The offset value is read from a game instruction: OFFSETS gives the function and the position in it. The previous
 # header remembers the instruction itself: if that position now holds a different one (the function changed), the
 # generator looks in the function for the same instruction with any offset and suggests the new position.
+# The instruction is written with the ones before it, masked like a signature (the instruction itself exactly): from 4
+# to OFF_MAXW of them, as many as make the description unique in the function. If the function changes before the
+# instruction, the library finds it by this description.
+OFF_MAXW = 8
+def off_window(start, size, pos):
+    allw = [word_at(start + 4 * i) for i in range(pos // 4 + 1)]
+    allm = mask_words(allw); allm[-1] = 0xFFFFFFFF
+    if len(allw) < 4: return [], []             # too close to the start to be told apart: only in its place
+    for k in range(min(4, len(allw)), min(OFF_MAXW, len(allw)) + 1):
+        w, m = allw[-k:], allm[-k:]
+        if sum(all((word_at(a + 4 * j) & m[j]) == (w[j] & m[j]) for j in range(k))
+               for a in range(start, start + size - 4 * k + 1, 4)) == 1:
+            return w, m
+    return allw[-OFF_MAXW:], allm[-OFF_MAXW:]   # not unique: the library accepts the instruction only in its place
+
 prev = {}
 if os.path.exists(out_path):
-    for m in re.finditer(r'\{"(\w+)", SY_(\w+), SY_\w+, 0x([0-9A-F]+), 0x([0-9A-F]{8}), (-?\d+)\}', open(out_path, encoding="utf-8").read()):
+    for m in re.finditer(r'\{"(\w+)", SY_(\w+), SY_\w+, 0x([0-9A-F]+), 0x([0-9A-F]{8}), (-?\d+)[,}]', open(out_path, encoding="utf-8").read()):
         prev[m.group(1)] = (m.group(2), int(m.group(3), 16), int(m.group(4), 16), int(m.group(5)))
 offs, off_errors, off_notes = [], [], []
 for name, spec_off in spec.get("OFFSETS", {}).items():
@@ -307,7 +343,7 @@ for name, spec_off in spec.get("OFFSETS", {}).items():
     pf = field_imm(p[2]) if p and p[0] == fn else None
     keep = ~pf[1] & 0xFFFFFFFF if pf else 0
     if fi and (not pf or p[1] != pos or (w & keep) == (p[2] & keep)):
-        offs.append((name, fn, guard, pos, w, fi[0]))
+        offs.append((name, fn, guard, pos, w, fi[0]) + off_window(s["old"], s["size"], pos))
         if p and p[3] != fi[0]: off_notes.append("offset %s: was %d, now %d" % (name, p[3], fi[0]))
         continue
     msg = "offset %s: the previous field access instruction is not at %s+0x%X" % (name, fn, pos)
@@ -331,7 +367,7 @@ def carr(xs): return "{" + ",".join("0x%08X" % x for x in xs) + "}"
 o = []
 o.append("// Generated by gen_sigs.py. The old addresses are those of the reference build, for reference only. Do not edit.")
 o.append("#define SIG_MAXW 32")
-o.append("typedef struct { const char *name; uint8_t method, n, anchor; int16_t ref; int32_t off; uint32_t size; uint64_t old;"
+o.append("typedef struct { const char *name; uint8_t method, n, nmin, anchor; int16_t ref; int32_t off; uint32_t size; uint64_t old;"
          " uint32_t w[SIG_MAXW], m[SIG_MAXW]; int16_t vtab, slot; } psig_t;")
 for i, s in enumerate(syms):
     o.append("#define SY_%s %d" % (s["name"], i))
@@ -342,8 +378,8 @@ for s in syms:
     sg = s["sig"]
     vtab = vt_names.index(s["vtab"]) if s["method"] == 3 else -1
     slot = s.get("slot", -1)
-    o.append(' {"%s", %d, %d, %d, %d, %d, %d, 0x%XULL, %s, %s, %d, %d},' % (
-        s["name"], s["method"], sg["n"], sg["anchor"], s["ref"], s["off"], s["size"], s["old"], carr(sg["w"]), carr(sg["m"]), vtab, slot))
+    o.append(' {"%s", %d, %d, %d, %d, %d, %d, %d, 0x%XULL, %s, %s, %d, %d},' % (
+        s["name"], s["method"], sg["n"], sg["nmin"], sg["anchor"], s["ref"], s["off"], s["size"], s["old"], carr(sg["w"]), carr(sg["m"]), vtab, slot))
 o.append("};")
 o.append("typedef struct { const char *name; int n; int16_t slot[8], sym[8]; uint64_t old_base; } vtab_t;")
 o.append("static const vtab_t VTABS[] = {")
@@ -368,13 +404,18 @@ o.append("static const stub_t MGR_STUB_GEN[10] = {")
 for st in stubs: o.append(" {0x%XULL, %d, %s}," % (st["old"], st["n"], carr(st["w"] + [0] * (4 - len(st["w"])))))
 o.append("};")
 o.append("#define MGR_VT_OLD 0x%XULL" % spec["MGR_VT"])
-o.append("// Field offsets: the values are taken from game instructions. At load the library checks each instruction (function,")
-o.append("// position, word); on a mismatch it disables the part the guard function belongs to.")
-o.append("typedef struct { const char *name; int16_t sym, guard; uint32_t pos, word; int32_t val; } offchk_t;")
+o.append("// Field offsets: the values are taken from game instructions. At load the library looks for each instruction in its")
+o.append("// place, or else, with the instructions before it (n, w, m), once in the function; if it is not there, it disables")
+o.append("// the part the guard function belongs to.")
+o.append("#define OFF_MAXW %d" % OFF_MAXW)
+o.append("typedef struct { const char *name; int16_t sym, guard; uint32_t pos, word; int32_t val; uint8_t n;"
+         " uint32_t w[OFF_MAXW], m[OFF_MAXW]; } offchk_t;")
 o.append("static const offchk_t OFFCHK[] = {")
-for name, fn, guard, pos, w, val in offs: o.append(' {"%s", SY_%s, SY_%s, 0x%X, 0x%08X, %d},' % (name, fn, guard, pos, w, val))
+for name, fn, guard, pos, w, val, ow, om in offs:
+    pad = [0] * (OFF_MAXW - len(ow))
+    o.append(' {"%s", SY_%s, SY_%s, 0x%X, 0x%08X, %d, %d, %s, %s},' % (name, fn, guard, pos, w, val, len(ow), carr(ow + pad), carr(om + pad)))
 o.append("};")
-for name, fn, guard, pos, w, val in offs: o.append("#define OFF_%s %d" % (name, val))
+for name, fn, guard, pos, w, val, ow, om in offs: o.append("#define OFF_%s %d" % (name, val))
 open(out_path, "w", encoding="utf-8", newline="\n").write("\n".join(o) + "\n")
 print("symbols: %d (anchor callers among them: %d), offsets: %d" % (len(syms), sum(1 for s in syms if s.get("anchor_extra")), len(offs)))
 for s in syms:

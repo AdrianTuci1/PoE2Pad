@@ -190,11 +190,13 @@ The update procedure is in [new game version](game-update.md#update-procedure).
 | `search: <name> — address … (reference build …)`, `search: vtable <name> — address …`, `search: call site <name> — address …` | the target is found at a new address | the address goes into `spec.py` |
 | `search: MGR_STUBS — …` | the new values of slots 3–12 of `MGR_VT`, in order | for `MGR_STUBS` in `spec.py` |
 | `search: <name> — N matches, not found` | the function changed, or the signature is not unique | update |
+| `search: <name> — N of M signature instructions match` | the function is found but has changed after its first instructions | [in-game check](game-update.md#in-game-check); update the header with the next update |
 | `search: vtable <name> — N candidates, not found` | with 0: the functions or the slot numbers changed; with N > 1: several vtables satisfy the same conditions | update; check the slot numbers in `spec.py` and `gamepad.m` |
 | `search: <name> — anchor … not found`<br>`… no branch at the offset in anchor …`<br>`… branch target does not match the signature`<br>`… vtable not found`<br>`… slot target code does not match`<br>`search: call site … — function not found`<br>`search: could not parse the image` | the target is not found | update |
 | `search: call site <name> — not found in function …, any call from the function counts` | the function is found but has changed near the call | find the call site in a disassembler, then update |
 | `search: manager stubs — N candidates, not found` | the manager vtable changed | update |
-| `search: offset <name> (…) — wrong instruction at <function>+0x…, disabling …` | the object layout may have changed | update; the generator gives the new value or position |
+| `search: offset <name> — instruction at <function>+0x… (reference build +0x…)` | the instruction, together with the ones before it, is found at a new place in the function | update the header with the next update |
+| `search: offset <name> (…) — no instruction in <function> (reference build +0x…), disabling …` | the object layout may have changed | update; the generator gives the new value or position |
 | `core targets not found …` | no core; no hooks installed (only the `kevent` interposer works) | update |
 | `network disabled…`, `network: numbers of unparsed packets are not logged…`, `input mode change message disabled…` | the targets of the network part or of a separately enabled hook are not found | update |
 

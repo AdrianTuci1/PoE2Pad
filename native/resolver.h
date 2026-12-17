@@ -16,6 +16,8 @@ static uint64_t MGR_STUBS[10];  // values of slots 3..12 as found (unslid)
 static uint64_t SITE_START[8];  // starts of the functions that contain the call sites
 static const struct mach_header_64 *exe_mh;
 static uint64_t text_lo, text_hi;  // slid
+static const uint8_t *fstarts, *fstarts_end;  // LC_FUNCTION_STARTS in memory (ULEB128 deltas)
+static uint64_t text_seg;                     // the __TEXT segment, unslid: where the deltas start
 static struct { uint64_t lo, hi; } seg_data[8];
 static int nseg_data;
 
@@ -23,12 +25,17 @@ static int nseg_data;
 
 static void res_segments(void) {
     const uint8_t *p = (const uint8_t *)exe_mh + sizeof(struct mach_header_64);
+    const struct linkedit_data_command *fs = NULL;
+    const struct segment_command_64 *le = NULL;
     for (uint32_t i = 0; i < exe_mh->ncmds; i++, p += ((const struct load_command *)p)->cmdsize) {
+        if (((const struct load_command *)p)->cmd == LC_FUNCTION_STARTS) fs = (const void *)p;
         if (((const struct load_command *)p)->cmd != LC_SEGMENT_64) continue;
         const struct segment_command_64 *sg = (const void *)p;
         if (!strcmp(sg->segname, "__PAGEZERO")) continue;
+        if (!strcmp(sg->segname, "__LINKEDIT")) le = sg;
         uint64_t lo = sg->vmaddr + (uint64_t)slide, hi = lo + sg->vmsize;
         if (!strcmp(sg->segname, "__TEXT")) {
+            text_seg = sg->vmaddr;
             const struct section_64 *s = (const void *)(sg + 1);
             for (uint32_t j = 0; j < sg->nsects; j++)
                 if (!strcmp(s[j].sectname, "__text")) { text_lo = s[j].addr + (uint64_t)slide; text_hi = text_lo + s[j].size; }
@@ -36,26 +43,49 @@ static void res_segments(void) {
             seg_data[nseg_data].lo = lo; seg_data[nseg_data].hi = hi; nseg_data++;
         }
     }
+    if (fs && le && fs->dataoff >= le->fileoff) {
+        fstarts = (const uint8_t *)(le->vmaddr + (uint64_t)slide + (fs->dataoff - le->fileoff));
+        fstarts_end = fstarts + fs->datasize;
+    }
+}
+
+// End (unslid) of the function that starts at a (unslid), by the function starts; 0 if they are not known.
+static uint64_t func_end(uint64_t a) {
+    if (!fstarts) return 0;
+    uint64_t f = text_seg;
+    for (const uint8_t *p = fstarts; p && p < fstarts_end;) {
+        uint64_t v = 0; int sh = 0;
+        while (p < fstarts_end) { uint8_t b = *p++; v |= (uint64_t)(b & 0x7F) << sh; sh += 7; if (b < 0x80) break; }
+        if (!v) break;
+        f += v;
+        if (f > a) return f;
+    }
+    return text_hi - (uint64_t)slide;  // the last function
 }
 
 static bool in_text(uint64_t a) { return a >= text_lo && a < text_hi; }
 
-// Does the code at addr (slid) match the symbol's masked signature?
+// Does the code at addr (slid) match the first nmin instructions of the symbol's masked signature? Checks a target
+// found by a branch or in a vtable: the function may have changed further on, and no other place in the reference
+// build matches that many.
 static bool sig_equal(uint64_t addr, const psig_t *g) {
-    if (!in_text(addr) || !in_text(addr + 4 * (uint64_t)g->n - 1) || (addr & 3)) return false;
+    if (!in_text(addr) || !in_text(addr + 4 * (uint64_t)g->nmin - 1) || (addr & 3)) return false;
     const uint32_t *c = (const uint32_t *)addr;
-    for (int k = 0; k < g->n; k++)
+    for (int k = 0; k < g->nmin; k++)
         if ((c[k] & g->m[k]) != (g->w[k] & g->m[k])) return false;
     return true;
 }
 
 static unsigned res_hash(uint32_t w) { return (w * 2654435761u) >> 22; }
 
-// Method 0: unique masked signature of the function start; one pass over __text.
+// Method 0: the masked signature of the function start, unique in the reference build. A candidate must match its
+// first nmin instructions (one more than any other place in the reference build matches in a row); of the candidates,
+// the one that matches the most instructions in a row is taken if it is the only one. So a function is still found
+// when it changes further on, and a function added with the same start does not hide it. One pass over __text.
 static void res_scan_text(void) {
     static uint16_t head[1024], next[SIG_N];
     static uint32_t key[SIG_N];
-    static int cnt[SIG_N];
+    static int cnt[SIG_N], best[SIG_N];
     static uint64_t found[SIG_N];
     memset(head, 0xFF, sizeof head);
     for (int s = 0; s < SIG_N; s++) {
@@ -71,18 +101,21 @@ static void res_scan_text(void) {
         for (uint16_t s = head[res_hash(w)]; s != 0xFFFF; s = next[s]) {
             if (key[s] != w) continue;
             const psig_t *g = &SIGS[s];
-            if (i < g->anchor || i - g->anchor + g->n > nw) continue;
+            if (i < g->anchor || i - g->anchor + g->nmin > nw) continue;
             size_t st = i - g->anchor;
-            bool ok = true;
-            for (int k = 0; k < g->n; k++)
-                if ((t[st + k] & g->m[k]) != (g->w[k] & g->m[k])) { ok = false; break; }
-            if (ok) { cnt[s]++; found[s] = text_lo + 4 * st; }
+            int k = 0;
+            while (k < g->n && st + k < nw && ((t[st + k] ^ g->w[k]) & g->m[k]) == 0) k++;
+            if (k < g->nmin) continue;
+            if (k > best[s]) { best[s] = k; cnt[s] = 1; found[s] = text_lo + 4 * st; }
+            else if (k == best[s]) cnt[s]++;
         }
     }
     for (int s = 0; s < SIG_N; s++) {
         if (SIGS[s].method != 0) continue;
-        if (cnt[s] == 1) RES[s] = found[s] - (uint64_t)slide;
-        else say(tr("search: %s — %d matches, not found"), SIGS[s].name, cnt[s]);
+        if (cnt[s] != 1) { say(tr("search: %s — %d matches, not found"), SIGS[s].name, cnt[s]); continue; }
+        RES[s] = found[s] - (uint64_t)slide;
+        if (best[s] < SIGS[s].n)
+            say(tr("search: %s — %d of %d signature instructions match"), SIGS[s].name, best[s], SIGS[s].n);
     }
 }
 
@@ -176,15 +209,30 @@ static void res_from_cells(void) {
     }
 }
 
-// Field offsets: the game instruction the generator took an OFF_* value from must still be in place. If it is not,
-// the object layout may have changed: the part the guard function belongs to is disabled, as if it were not found.
+// Field offsets: the game instruction the generator took an OFF_* value from must still be in the function: in its
+// place, or else together with the instructions before it (masked like a call site), found once in the function. The
+// offset is part of the instruction word, so a change of the object layout changes the word. If it is not there, the
+// part the guard function belongs to is disabled, as if it were not found.
 static void res_check_offsets(void) {
     for (size_t i = 0; i < sizeof OFFCHK / sizeof OFFCHK[0]; i++) {
         const offchk_t *c = &OFFCHK[i];
         uint64_t a = RES[c->sym];
         if (a && *(const uint32_t *)(a + (uint64_t)slide + c->pos) == c->word) continue;
-        say(tr("search: offset %s (%d) — wrong instruction at %s+0x%x, disabling %s"), c->name, c->val, SIGS[c->sym].name, c->pos,
-            SIGS[c->guard].name);
+        uint64_t at = 0;
+        int hits = 0;
+        for (uint64_t p = a, e = a && c->n ? func_end(a) : 0; p + 4 * (uint64_t)c->n <= e; p += 4) {
+            const uint32_t *w = (const uint32_t *)(p + (uint64_t)slide);
+            int k = 0;
+            while (k < c->n && ((w[k] ^ c->w[k]) & c->m[k]) == 0) k++;
+            if (k == c->n) { hits++; at = p + 4 * (uint64_t)(c->n - 1); }
+        }
+        if (hits == 1) {
+            say(tr("search: offset %s — instruction at %s+0x%x (reference build +0x%x)"), c->name, SIGS[c->sym].name,
+                (unsigned)(at - a), c->pos);
+            continue;
+        }
+        say(tr("search: offset %s (%d) — no instruction in %s (reference build +0x%x), disabling %s"), c->name, c->val,
+            SIGS[c->sym].name, c->pos, SIGS[c->guard].name);
         RES[c->guard] = 0;
     }
 }
