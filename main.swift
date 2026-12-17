@@ -1,7 +1,8 @@
 // PoE2Pad: a menu bar app for native controller support in Path of Exile 2 on macOS.
 // Shows the detected controller and the current mode in the game (gamepadMode, written by the library in the game),
-// sets the mode at game start (startGamepad, read by the library once) and the button icon type (glyphType:
-// 0 auto, 1 Xbox, 2 PlayStation). Installs the library (bundled in Resources) into the game and removes it.
+// sets the mode at game start (startGamepad, read by the library once), the button icon type (glyphType:
+// 0 auto, 1 Xbox, 2 PlayStation) and the cursor in controller mode (cursorMode: 0 hidden, 1 hidden when the mouse
+// is idle, 2 shown). Installs the library (bundled in Resources) into the game and removes it.
 
 import AppKit
 import IOKit.hid
@@ -530,8 +531,10 @@ final class Pad: NSObject, NSApplicationDelegate, NSMenuDelegate {
         else { NSWorkspace.shared.open(dir) }
     }
 
-    @objc func setCType(_ sender: NSMenuItem) {
-        UserDefaults.standard.set(Int(sender.representedObject as? String ?? "") ?? 0, forKey: "glyphType")
+    // An item of a submenu with a numeric preference (button icons, cursor): the value is in representedObject.
+    @objc func setChoice(_ sender: NSMenuItem) {
+        guard let key = choiceItems.first(where: { $0.0 === sender })?.1 else { return }
+        UserDefaults.standard.set(Int(sender.representedObject as? String ?? "") ?? 0, forKey: key)
         UserDefaults.standard.synchronize()
         updateMenu()
     }
@@ -554,7 +557,7 @@ final class Pad: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var padCount = 0  // connected controllers, as of the last menu update
     var swapItem: NSMenuItem!, swapSeparator: NSMenuItem!  // shown in local co-op only
     var shownKey: String?
-    var glyphItems = [NSMenuItem](), langItems = [NSMenuItem]()
+    var choiceItems = [(NSMenuItem, String)](), langItems = [NSMenuItem]()  // choiceItems: (item, preference key)
     func updateMenu() {
         if item.menu == nil { buildMenu() }
         let st = Game.state
@@ -582,9 +585,11 @@ final class Pad: NSObject, NSApplicationDelegate, NSMenuDelegate {
         swapItem.title = L(coopActive ? "Swap Players' Controllers" : "Switch Controller")
         swapItem.isHidden = !canSwitch
         swapSeparator.isHidden = !canSwitch
-        let cur = String(UserDefaults.standard.integer(forKey: "glyphType"))
         logItem.state = logging ? .on : .off
-        for it in glyphItems { it.state = (it.representedObject as? String) == cur ? .on : .off }
+        for (it, key) in choiceItems {
+            let cur = String(UserDefaults.standard.integer(forKey: key))
+            it.state = (it.representedObject as? String) == cur ? .on : .off
+        }
         let lang = UserDefaults.standard.string(forKey: "language")
         for it in langItems { it.state = (it.representedObject as? String) == lang ? .on : .off }
         gameItem.title = stateText
@@ -609,7 +614,7 @@ final class Pad: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func buildMenu() {
-        glyphItems = []; langItems = []; padItems = []; stayItems = []; fixedTitles = []
+        choiceItems = []; langItems = []; padItems = []; stayItems = []; fixedTitles = []
         let m = NSMenu()
         m.addItem(.separator())  // the controller rows go above it (updatePadItems)
         swapItem = NSMenuItem(title: L("Swap Players' Controllers"), action: #selector(swapPlayers), keyEquivalent: "")
@@ -622,16 +627,21 @@ final class Pad: NSObject, NSApplicationDelegate, NSMenuDelegate {
         m.addItem(stay(startItem))
         liveItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
         m.addItem(liveItem)
-        let ct = fixed(NSMenuItem(title: "", action: nil, keyEquivalent: ""), "Button Icons")
-        let sub = NSMenu()
-        for (i, name) in [("0", "Auto"), ("1", "Xbox"), ("2", "PlayStation")] {
-            let it = fixed(NSMenuItem(title: "", action: #selector(setCType(_:)), keyEquivalent: ""), name)
-            it.target = self; it.representedObject = i
-            sub.addItem(stay(it))
-            glyphItems.append(it)
+        func choice(_ title: String, _ key: String, _ options: [(String, String)]) {
+            let ct = fixed(NSMenuItem(title: "", action: nil, keyEquivalent: ""), title)
+            let sub = NSMenu()
+            for (v, name) in options {
+                let it = fixed(NSMenuItem(title: "", action: #selector(setChoice(_:)), keyEquivalent: ""), name)
+                it.target = self; it.representedObject = v
+                sub.addItem(stay(it))
+                choiceItems.append((it, key))
+            }
+            ct.submenu = sub
+            m.addItem(ct)
         }
-        ct.submenu = sub
-        m.addItem(ct)
+        choice("Button Icons", "glyphType", [("0", "Auto"), ("1", "Xbox"), ("2", "PlayStation")])
+        choice("Cursor in Controller Mode", "cursorMode",
+               [("0", "Hide"), ("1", "Hide When the Mouse Is Idle for 5 Seconds"), ("2", "Show")])
         // One language per translation folder in the app, each named in its own language.
         let lt = fixed(NSMenuItem(title: "", action: nil, keyEquivalent: ""), "Language")
         let lsub = NSMenu()

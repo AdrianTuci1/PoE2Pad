@@ -26,8 +26,8 @@ and what goes into the log.
 
 The `start` function is marked as a library constructor and runs when the library is loaded, before the game's `main`:
 
-1. `read_pref` reads the PoE2Pad preferences (logging, button icons, language, the controller switch counter) and, once,
-   the mode at game start: `startGamepad`;
+1. `read_pref` reads the PoE2Pad preferences (logging, button icons, cursor, language, the controller switch counter)
+   and, once, the mode at game start: `startGamepad`;
    if it is missing, `gamepadMode` from earlier versions; if both are missing, controller. This mode is written to
    `gamepadMode` at once.
 2. `resolve_all` finds the targets by signature and checks the field offsets

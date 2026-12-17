@@ -60,7 +60,7 @@ On the Mac the manager's methods are stubs that report no devices. The library h
 | `m_devices`, `m_connected` | report to the game the controllers in the `shown` set while controller mode is on (`visible`) |
 | `m_caps` | reports the type of each controller for the button icons: Xbox or PlayStation, from the device or from the `glyphType` preference |
 | `m_state` | returns the 28 state bytes and the “state is valid” byte |
-| `m_update` | every 60 calls (about once a second) re-reads the `logging`, `glyphType`, `language` and `swapPlayers` preferences |
+| `m_update` | every 60 calls (about once a second) re-reads the `logging`, `glyphType`, `cursorMode`, `language` and `swapPlayers` preferences |
 
 ## Which controllers the game sees
 

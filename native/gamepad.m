@@ -532,22 +532,29 @@ static void tr_pick(void) {
 
 static _Atomic int glyph_pref;  // manually chosen button icon type (0: from the controller)
 static _Atomic long swap_req;   // the app's "swapPlayers" counter: a change asks to swap the players' controllers
+// The cursor in controller mode (the app's "cursorMode"): hidden; hidden after CURSOR_IDLE seconds without mouse
+// events; shown. Unless it is hidden, mouse and trackpad events reach the game.
+enum { CURSOR_HIDE, CURSOR_IDLE_HIDE, CURSOR_SHOW };
+#define CURSOR_IDLE 5.0  // long enough to read a tooltip under a still cursor
+static _Atomic int cursor_pref;
+static long pref_long(CFStringRef key) {  // a number preference, 0 when missing
+    CFPropertyListRef p = CFPreferencesCopyAppValue(key, CFSTR("local.poe2pad"));
+    long v = 0;
+    if (p && CFGetTypeID(p) == CFNumberGetTypeID()) CFNumberGetValue((CFNumberRef)p, kCFNumberLongType, &v);
+    if (p) CFRelease(p);
+    return v;
+}
 static void read_pref(void) {
     CFPreferencesAppSynchronize(CFSTR("local.poe2pad"));
     tr_pick();
     CFPropertyListRef lg = CFPreferencesCopyAppValue(CFSTR("logging"), CFSTR("local.poe2pad"));
     atomic_store(&log_on, lg && CFGetTypeID(lg) == CFBooleanGetTypeID() ? CFBooleanGetValue((CFBooleanRef)lg) : false);
     if (lg) CFRelease(lg);
-    CFPropertyListRef gt = CFPreferencesCopyAppValue(CFSTR("glyphType"), CFSTR("local.poe2pad"));  // 0 auto, 1 Xbox, 2 PlayStation
-    int gv = 0;
-    if (gt && CFGetTypeID(gt) == CFNumberGetTypeID()) CFNumberGetValue((CFNumberRef)gt, kCFNumberIntType, &gv);
-    if (gt) CFRelease(gt);
-    atomic_store(&glyph_pref, gv == 1 || gv == 2 ? gv : 0);
-    CFPropertyListRef sw = CFPreferencesCopyAppValue(CFSTR("swapPlayers"), CFSTR("local.poe2pad"));
-    long sv = 0;
-    if (sw && CFGetTypeID(sw) == CFNumberGetTypeID()) CFNumberGetValue((CFNumberRef)sw, kCFNumberLongType, &sv);
-    if (sw) CFRelease(sw);
-    atomic_store(&swap_req, sv);
+    long gv = pref_long(CFSTR("glyphType"));  // 0 auto, 1 Xbox, 2 PlayStation
+    atomic_store(&glyph_pref, gv == 1 || gv == 2 ? (int)gv : 0);
+    atomic_store(&swap_req, pref_long(CFSTR("swapPlayers")));
+    long cv = pref_long(CFSTR("cursorMode"));
+    atomic_store(&cursor_pref, cv == CURSOR_IDLE_HIDE || cv == CURSOR_SHOW ? (int)cv : CURSOR_HIDE);
     static bool started;  // the first call is from the library constructor, before other threads exist
     if (!started) {
         started = true;
@@ -1539,7 +1546,7 @@ static bool write_slots(const site_t *t) {
 static bool game_on_pad(void) { return atomic_load(&present) && atomic_load(&exposed) && get_mode() == 2; }
 
 // The game does not hide the system cursor in controller mode. It is hidden while the game is on the controller and
-// active, menus included. Main thread only.
+// active, menus included, as the cursor setting says (cursor_pref). Main thread only.
 static bool cursor_hidden;
 static void cursor_set(bool hide) {
     if (hide == cursor_hidden) return;
@@ -1548,8 +1555,11 @@ static void cursor_set(bool hide) {
     else { [NSCursor unhide]; CGDisplayShowCursor(kCGDirectMainDisplay); }
     say(hide ? tr("cursor hidden (controller mode)") : tr("cursor shown"));
 }
+static NSTimeInterval mouse_at;  // the last mouse or trackpad event in the game app, seconds since boot
 static void cursor_tick(void) {
-    bool want = game_on_pad() && NSApp.isActive;
+    int m = atomic_load(&cursor_pref);
+    bool want = game_on_pad() && NSApp.isActive && m != CURSOR_SHOW &&
+                !(m == CURSOR_IDLE_HIDE && NSProcessInfo.processInfo.systemUptime - mouse_at < CURSOR_IDLE);
     cursor_set(want);
 }
 
@@ -1624,14 +1634,17 @@ __attribute__((constructor)) static void start(void) {
         rescan();
         hid_start();
         players_start();
-        // In controller mode mouse and trackpad events are dropped: otherwise the game highlights elements under
-        // the hidden cursor.
+        // In controller mode with the cursor hidden for good, mouse and trackpad events are dropped: otherwise the
+        // game highlights elements under the hidden cursor. With the other settings they pass and show the cursor.
         [NSEvent addLocalMonitorForEventsMatchingMask:(NSEventMaskMouseMoved | NSEventMaskLeftMouseDragged | NSEventMaskRightMouseDragged |
                                                        NSEventMaskOtherMouseDragged | NSEventMaskLeftMouseDown | NSEventMaskLeftMouseUp |
                                                        NSEventMaskRightMouseDown | NSEventMaskRightMouseUp | NSEventMaskOtherMouseDown |
                                                        NSEventMaskOtherMouseUp | NSEventMaskScrollWheel)
                                               handler:^NSEvent *(NSEvent *e) {
-            if (game_on_pad() && NSApp.isActive) return nil;
+            mouse_at = NSProcessInfo.processInfo.systemUptime;  // in mouse mode too: a switch by mouse keeps the cursor
+            if (!game_on_pad() || !NSApp.isActive) return e;
+            if (atomic_load(&cursor_pref) == CURSOR_HIDE) return nil;
+            cursor_tick();
             return e;
         }];
         [NSTimer scheduledTimerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *t) { cursor_tick(); }];

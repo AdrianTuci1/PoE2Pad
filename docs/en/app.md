@@ -32,7 +32,7 @@ From top to bottom:
      “Player 2”.
 2. “Switch Controller” (“Swap Players' Controllers” in co-op). It is shown in controller mode when more than one
    controller is connected, and in co-op ([switching the controller](controllers.md#switching-the-controller)).
-3. “Controller at Game Start”, “In game now: …”, “Button Icons”, “Language”.
+3. “Controller at Game Start”, “In game now: …”, “Button Icons”, “Cursor in Controller Mode”, “Language”.
 4. Game support status and “Install in Game”, “Update in Game” or “Remove from Game”; “Choose Game…”.
 5. “Keep Log”, “Show Log”.
 6. “Check for Updates…”; under it, the app version is shown in gray.
@@ -44,10 +44,10 @@ From top to bottom:
 
 ### Items that do not close the menu
 
-Items that change something in place do not close the menu: toggles, button icons, language, controller switching,
-installation, the update check. Items that open a window or another app are regular and close the menu. Two actions
-of items with a view of their own also close the menu: “Download Version …” (opens the browser) and an installation
-error (before the message window).
+Items that change something in place do not close the menu: toggles, button icons, cursor, language, controller
+switching, installation, the update check. Items that open a window or another app are regular and close the menu.
+Two actions of items with a view of their own also close the menu: “Download Version …” (opens the browser) and an
+installation error (before the message window).
 
 How it is done:
 
@@ -141,6 +141,7 @@ The preferences are in the `local.poe2pad` domain:
 | `startGamepad` | the app (“Controller at Game Start”) | the mode at game start; the library reads it once at load |
 | `gamepadMode` | the library | the selected mode `pad_mode`, or mouse if the hooks are not installed; the app shows it while the game is running with the library installed |
 | `glyphType` | the app (“Button Icons”) | 0: from the controller, 1: Xbox, 2: PlayStation |
+| `cursorMode` | the app (“Cursor in Controller Mode”) | 0: hide, 1: hide when the mouse is idle for 5 seconds, 2: show ([cursor and mouse](input-mode.md#cursor-and-mouse)) |
 | `logging` | the app (“Keep Log”) | keep the library log; off by default |
 | `installed` | the app | the library has been installed; restore it after game updates |
 | `gameApp` | the app (“Choose Game…”) | the game app chosen manually |

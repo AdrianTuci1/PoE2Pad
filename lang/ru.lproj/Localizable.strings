@@ -15,6 +15,10 @@
 "In game now: mouse and keyboard" = "Сейчас в игре: мышь и клавиатура";
 "Button Icons" = "Значки кнопок";
 "Auto" = "Авто";
+"Cursor in Controller Mode" = "Курсор в режиме контроллера";
+"Hide" = "Скрывать";
+"Hide When the Mouse Is Idle for 5 Seconds" = "Скрывать, если мышь не двигается 5 секунд";
+"Show" = "Показывать";
 "Language" = "Язык";
 "System" = "Как в системе";
 "Path of Exile 2 not found" = "Path of Exile 2 не найдена";

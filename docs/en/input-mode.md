@@ -241,7 +241,14 @@ byte and a “scheme is set” byte.
 ## Cursor and mouse
 
 In controller mode the game does not hide the system cursor and highlights the elements under it. While the game is on
-the controller and the game app is active:
+the controller and the game app is active, the cursor and the mouse behave as chosen in the PoE2Pad menu, “Cursor in
+Controller Mode” (the `cursorMode` preference, [preferences](app.md#preferences-and-the-players-file)):
 
-- a timer (`cursor_tick`) hides the cursor;
-- an AppKit event filter drops mouse and trackpad events.
+| Item | Cursor | Mouse and trackpad events |
+|---|---|---|
+| “Hide” (default) | hidden | dropped |
+| “Hide When the Mouse Is Idle for 5 Seconds” | shown while less than 5 seconds have passed since the last mouse event | reach the game |
+| “Show” | shown | reach the game |
+
+A timer (`cursor_tick`, every 0.1 seconds) hides and shows the cursor; an AppKit event filter drops the events. An event
+that reaches the game shows the cursor at once. A change of the item takes effect without restarting the game.

@@ -127,8 +127,8 @@ treated as not found, which disables its part.
 ## In-game check
 
 1. Login screen and character selection: navigation with the stick and the D-pad, confirmation.
-2. Entering the world on the controller: the cursor is hidden, the UI is built with the controller scheme right away,
-   and there is no “Input method set to …” message; the log contains
+2. Entering the world on the controller: the cursor is hidden (with the default cursor setting), the UI is built with
+   the controller scheme right away, and there is no “Input method set to …” message; the log contains
    `entering the world on the controller: session notified`.
 3. Walking, skills, dodge roll.
 4. Moving to another area, and skills after that.

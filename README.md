@@ -78,13 +78,13 @@ Controller, Click to Move or WASD. Choosing, Save and Cancel work as usual. With
 shows the game's controller options: Controller Deadzone Size, Item Snapping, Navigation Speed.
 
 The controller works everywhere: in the menus, on character selection, when entering the world and when moving between
-areas. While the controller is chosen, the mouse pointer is hidden and the mouse and trackpad do nothing in the game; to go
-back to the mouse, choose another input method in the game options. If a menu or a window is open over the world at that
-moment, the input method changes once it is closed. If the controller disconnects or runs out of battery, a
-single-player game moves to another connected controller. If there is no other controller, the game setting
-“Auto Log Out” (the “Game” tab, “Controller” section) decides: when it is on, the game returns to the main menu;
-when it is off, a single-player game moves to the mouse and returns to the controller when it reconnects, and in co-op
-the game waits for the controller in its waiting window.
+areas. While the controller is chosen, the mouse pointer is hidden and the mouse and trackpad do nothing in the game
+(this can be changed in the menu, "Cursor in Controller Mode"); to go back to the mouse, choose another input method in
+the game options. If a menu or a window is open over the world at that moment, the input method changes once it is
+closed. If the controller disconnects or runs out of battery, a single-player game moves to another connected
+controller. If there is no other controller, the game setting “Auto Log Out” (the “Game” tab, “Controller” section)
+decides: when it is on, the game returns to the main menu; when it is off, a single-player game moves to the mouse and
+returns to the controller when it reconnects, and in co-op the game waits for the controller in its waiting window.
 
 With several controllers connected, the game goes to the one on which a button was pressed last and stays with it. To move
 to the next controller, press both sticks in (L3 + R3) on the active controller and hold them for two seconds, or choose
@@ -119,6 +119,7 @@ The PoE2Pad menu:
 - "Controller at Game Start" — start the game with the controller;
 - "In game now: controller" or "…mouse and keyboard" — while the game is running;
 - "Button Icons" — Auto, Xbox or PlayStation;
+- "Cursor in Controller Mode" — Hide, Hide When the Mouse Is Idle for 5 Seconds or Show;
 - "Language" — System, English or Русский;
 - the support state in the game and "Install in Game", "Update in Game" or "Remove from Game";
 - "Choose Game…" — choose the game app by hand;
