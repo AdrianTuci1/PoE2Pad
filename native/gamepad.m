@@ -253,7 +253,10 @@ static void convert(GCExtendedGamepad *g, uint8_t out[28]) {
     if (g.dpad.left.pressed) b0 |= 4;
     if (g.dpad.right.pressed) b0 |= 8;
     if (g.buttonMenu.pressed) b0 |= 0x10;
-    if (g.buttonOptions.pressed) b0 |= 0x20;
+    // The touchpad press of a DualSense or DualShock 4 is Back too, as Create is: on PlayStation the game has View there.
+    GCControllerButtonInput *touch = [g isKindOfClass:GCDualSenseGamepad.class] ? ((GCDualSenseGamepad *)g).touchpadButton
+                                   : [g isKindOfClass:GCDualShockGamepad.class] ? ((GCDualShockGamepad *)g).touchpadButton : nil;
+    if (g.buttonOptions.pressed || touch.pressed) b0 |= 0x20;
     if (g.leftThumbstickButton.pressed) b0 |= 0x40;
     if (g.rightThumbstickButton.pressed) b0 |= 0x80;
     if (g.leftShoulder.pressed) b1 |= 1;

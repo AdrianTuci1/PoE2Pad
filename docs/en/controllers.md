@@ -36,6 +36,9 @@ controller's cell under a lock. `read_snap` returns a copy; `m_state` returns th
   deflection below 20% (6554/32767) is zeroed.
 - Buttons are mapped by position, not by label: the bottom button is A, the right one is B. Nintendo controllers have
   the A/B and X/Y labels swapped, so for them the pairs are exchanged.
+- Back is View on Xbox, − on the Pro Controller and Create on the DualSense (Share on the DualShock 4). On the
+  DualSense and DualShock 4 a touchpad press is Back too: the PlayStation version of the game uses the touchpad for
+  it, and macOS passes Create to apps only after the button is released.
 
 ## HID fallback
 
