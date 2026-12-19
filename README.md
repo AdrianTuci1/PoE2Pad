@@ -33,8 +33,9 @@ button prompts, the character moves with the sticks and uses skills with the but
 ## Requirements
 
 - A Mac with Apple Silicon, macOS 13 or newer.
-- Path of Exile 2 from [pathofexile2.com](https://pathofexile2.com) or Steam. PoE2Pad finds the game by itself; if there are
-  several copies or it was not found, choose it in the menu ("Choose Game…").
+- Path of Exile 2 from [pathofexile2.com](https://pathofexile2.com) or Steam. PoE2Pad finds the game by itself; with
+  several copies, choose the one you play in the menu ("Game Copy"), and add a copy it did not find there ("Add Game
+  Copy…").
 - Tested with game version 1.0.0cc (build 27464856). Newer builds usually work without an update;
   if not, see [Troubleshooting](#troubleshooting).
 - A controller macOS recognises: Xbox, DualSense, DualShock 4, Pro Controller and compatible ones.
@@ -63,8 +64,9 @@ PoE2Pad is not notarized by Apple, so macOS won't open it the first time:
 After that PoE2Pad opens as usual. On any version you can instead run once in Terminal:
 `xattr -cr "/Applications/PoE2Pad.app"`.
 
-3. Launch PoE2Pad: its icon appears in the menu bar. Choose "Install in Game" in the menu. If PoE2Pad did not find
-   the game, first choose the game app with "Choose Game…".
+3. Launch PoE2Pad: its icon appears in the menu bar. Choose "Install in Game" in the menu. With several game copies,
+   first choose the one you play in "Game Copy"; if PoE2Pad did not find the game, add it there with "Add Game
+   Copy…".
 4. The first time macOS won't let PoE2Pad change the game files, and PoE2Pad offers to open the settings. Turn PoE2Pad on in
    Privacy & Security → App Management and choose "Install in Game" again.
 
@@ -104,25 +106,31 @@ start with. A circle on the right means an action is needed; the icon's tooltip 
 | <picture><source media="(prefers-color-scheme: dark)" srcset="images/icon-mouse-dark.png"><img src="images/icon-mouse.png" height="22" alt="Icon: mouse and keyboard"></picture> | Mouse and keyboard. |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="images/icon-install-dark.png"><img src="images/icon-install.png" height="22" alt="Icon with a down arrow"></picture> | The support is not installed in the game: choose "Install in Game". |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="images/icon-update-dark.png"><img src="images/icon-update.png" height="22" alt="Icon with a circular arrow"></picture> | The game has the support from a previous PoE2Pad version: choose "Update in Game". |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="images/icon-game-dark.png"><img src="images/icon-game.png" height="22" alt="Icon with a question mark"></picture> | PoE2Pad did not find the game: choose it with "Choose Game…". |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="images/icon-game-dark.png"><img src="images/icon-game.png" height="22" alt="Icon with a question mark"></picture> | PoE2Pad did not find the game, or the current game copy is unavailable, deleted or not supported: choose or add a copy in "Game Copy". |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="images/icon-new-dark.png"><img src="images/icon-new.png" height="22" alt="Icon with an up arrow"></picture> | A new PoE2Pad version is out: the menu gets "Download Version …". |
 
 The PoE2Pad menu:
 
 <p align="center">
-  <img src="images/menu-en.png" width="349" alt="The PoE2Pad menu">
+  <img src="images/menu-en.png" width="696" alt="The PoE2Pad menu with the Game Copy submenu open">
 </p>
 
 - the connected controllers, with "Player 1" or "Player 2" on the players' controllers;
 - "Switch Controller" — while the game is on the controller and two or more controllers are connected; in co-op,
   "Swap Players' Controllers" instead;
 - "Controller at Game Start" — start the game with the controller;
-- "In game now: controller" or "…mouse and keyboard" — while the game is running;
+- while the game is running: "In game now: controller" or "…mouse and keyboard"; if PoE2Pad is not working in the
+  running game, the line says why, for example "Restart the game to turn on PoE2Pad";
 - "Button Icons" — Auto, Xbox or PlayStation;
 - "Cursor in Controller Mode" — Hide, Hide When the Mouse Is Idle for 5 Seconds or Show;
 - "Language" — System, English or Русский;
-- the support state in the game and "Install in Game", "Update in Game" or "Remove from Game";
-- "Choose Game…" — choose the game app by hand;
+- "Game is running from another copy" — when the game runs from a copy other than the chosen one; "Switch to Running
+  Game" chooses that copy, "Copy Path" copies its path;
+- the support state in the chosen game copy, with its path, version and build, and "Install in Game", "Update in Game"
+  or "Remove from Game";
+- "Game Copy" — the game copies with their paths, versions, builds and PoE2Pad state; choose the one to work with.
+  "Add Game Copy…" adds a copy by hand; "Remove Copy from List" removes the chosen copy added by hand, for example one
+  on a disk that will not be connected again;
 - "Keep Log" and "Show Log";
 - "Check for Updates…" (with the PoE2Pad version under it) — whether a new version is out; PoE2Pad also checks by
   itself at launch and once a day, and marks a version it finds with an up arrow on the icon and the "Download Version …"
@@ -130,7 +138,8 @@ The PoE2Pad menu:
 
 ## Uninstalling
 
-Choose "Remove from Game" in the PoE2Pad menu, then delete PoE2Pad from Applications. If PoE2Pad is
+In the PoE2Pad menu, for each game copy PoE2Pad is installed in, choose the copy in "Game Copy" and then "Remove from
+Game". Then delete PoE2Pad from Applications. If PoE2Pad is
 already gone, download the game app again from pathofexile2.com or, in Steam, choose Properties → Installed Files → Verify
 integrity of game files.
 

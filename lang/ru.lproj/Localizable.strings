@@ -28,7 +28,26 @@
 "Install in Game" = "Установить в игру";
 "Update in Game" = "Обновить в игре";
 "Remove from Game" = "Удалить из игры";
-"Choose Game…" = "Выбрать игру…";
+"Game Copy" = "Копия игры";
+"Add Game Copy…" = "Добавить копию игры…";
+"Remove Copy from List" = "Убрать копию из списка";
+"Start the game or add its copy" = "Запустите игру или добавьте её копию";
+"Game copy unavailable" = "Копия игры недоступна";
+"Game copy not found" = "Копия игры не найдена";
+"version %@, build %@" = "версия %@, сборка %@";
+"disk “%@” not connected" = "диск «%@» не подключён";
+"not found" = "не найдена";
+"not supported" = "не подходит";
+"PoE2Pad installed" = "PoE2Pad установлен";
+"PoE2Pad not installed" = "PoE2Pad не установлен";
+"PoE2Pad: previous version" = "PoE2Pad: прежняя версия";
+"running" = "запущена";
+"Game is running from another copy" = "Игра запущена из другой копии";
+"Switch to Running Game" = "Переключиться на запущенную игру";
+"Copy Path" = "Скопировать путь";
+"Restart the game to turn on PoE2Pad" = "Перезапустите игру, чтобы включить PoE2Pad";
+"Game is running without PoE2Pad" = "Игра работает без PoE2Pad";
+"PoE2Pad could not connect to this game version" = "PoE2Pad не смогла подключиться к этой версии игры";
 "Keep Log" = "Вести журнал";
 "Show Log" = "Показать журнал";
 "Quit" = "Выход";
@@ -40,13 +59,14 @@
 "Choose" = "Выбрать";
 "This version of the game is not supported" = "Эта версия игры не подходит";
 "“%@” has no libsteam_api.dylib library, which PoE2Pad uses to connect to the game." = "В «%@» нет библиотеки libsteam_api.dylib, через которую PoE2Pad подключается к игре.";
+"The copy “%@” was moved or deleted. PoE2Pad removed it from the list of game copies." = "Копия «%@» перемещена или удалена. PoE2Pad убрала её из списка копий игры.";
 
 /* Installing into the game */
 "Could not change the game files" = "Не удалось изменить файлы игры";
 "macOS did not allow PoE2Pad to change the files of another app. Turn on PoE2Pad in System Settings: “Privacy & Security → App Management”, then try again." = "macOS не разрешила PoE2Pad менять файлы другой программы. Включите PoE2Pad в Системных настройках: «Конфиденциальность и безопасность → Управление приложениями», затем повторите.";
 "Open Settings" = "Открыть настройки";
 "Cancel" = "Отмена";
-"Path of Exile 2 was not found. Choose it in the PoE2Pad menu: “Choose Game…”." = "Path of Exile 2 не найдена. Укажите её в меню PoE2Pad: «Выбрать игру…».";
+"Path of Exile 2 was not found. Add it in the PoE2Pad menu: “Game Copy → Add Game Copy…”." = "Path of Exile 2 не найдена. Добавьте её в меню PoE2Pad: «Копия игры → Добавить копию игры…».";
 "The app has no library for the game: the build is incomplete." = "В приложении нет библиотеки для игры: сборка неполная.";
 "There is no original Steam API library (steam_api_orig/libsteam_api.dylib) next to the game. Download the game app again from pathofexile2.com, or in Steam choose “Properties → Installed Files → Verify integrity of game files”." = "Рядом с игрой нет настоящей библиотеки Steam API (steam_api_orig/libsteam_api.dylib). Скачайте приложение игры заново с pathofexile2.com или в Steam выберите «Свойства → Установленные файлы → Проверить целостность файлов игры».";
 

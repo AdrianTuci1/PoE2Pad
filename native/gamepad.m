@@ -776,6 +776,17 @@ static void players_start(void) {
     pthread_t t;
     if (!pthread_create(&t, NULL, players_thread, NULL)) pthread_detach(t);
 }
+// For the app, in ~/Library/Application Support/PoE2Pad/loaded: this game's pid and whether the hooks are installed (1 or
+// 0). The library file in a game copy can be PoE2Pad's while the running game has the original one loaded.
+static void mark_loaded(bool hooked) {
+    if (!players_paths()) return;
+    char path[PATH_MAX], tmp[PATH_MAX];
+    snprintf(path, sizeof path, "%s/loaded", players_dir);
+    snprintf(tmp, sizeof tmp, "%s/.loaded.new", players_dir);
+    mkdir(players_dir, 0755);
+    FILE *f = fopen(tmp, "w");
+    if (f) { fprintf(f, "%d\n%d\n", getpid(), hooked); fclose(f); rename(tmp, path); }
+}
 // Local co-op: swaps the controllers behind the two players' device ids (switch_controller). The game's assignments stay as
 // they are; only the physical controllers change places.
 static void swap_now(void) {
@@ -1570,6 +1581,7 @@ static void cursor_tick(void) {
 static void inactive(void) {
     write_pref(false);
     if (players_paths()) unlink(players_path);
+    mark_loaded(false);
 }
 
 __attribute__((constructor)) static void start(void) {
@@ -1629,6 +1641,7 @@ __attribute__((constructor)) static void start(void) {
     for (int i = 0; i < ns; i++)
         if (!write_slots(&sites[i])) { say(tr("hook installation aborted at step %d"), i); inactive(); return; }
     say(tr("hooks installed (%d)"), ns);
+    mark_loaded(true);
     dispatch_async(dispatch_get_main_queue(), ^{
         [NSNotificationCenter.defaultCenter addObserverForName:GCControllerDidConnectNotification object:nil
                                                          queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { rescan(); }];

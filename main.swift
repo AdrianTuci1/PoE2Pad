@@ -100,13 +100,14 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {  // the redirect itse
 // title, and looks like a regular item: the system selection material when highlighted, the menu font, the checkmark
 // column (kept in the menu by keepStateColumn), the metrics of macOS 26 menus.
 final class StayOpenItemView: NSView {
-    let title = NSTextField(labelWithString: ""), noteField = NSTextField(labelWithString: "")
+    let title = NSTextField(labelWithString: ""), noteField = NSTextField(wrappingLabelWithString: "")
     let check = NSImageView(image: NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)!
         .withSymbolConfiguration(.init(pointSize: 12, weight: .semibold))!)
     let selection = NSVisualEffectView()
     weak var item: NSMenuItem?
-    var note: String?
-    static let inset: CGFloat = 28, rowHeight: CGFloat = 24, noteRow: CGFloat = 12
+    var note: String?, noteLine: CGFloat = 0  // the height of one line of the note
+    // a longer note wraps, as a regular item's subtitle does
+    static let inset: CGFloat = 28, rowHeight: CGFloat = 24, noteRow: CGFloat = 12, noteWidth: CGFloat = 300
     init(_ it: NSMenuItem) {
         item = it
         super.init(frame: NSRect(x: 0, y: 0, width: 100, height: Self.rowHeight))
@@ -119,6 +120,7 @@ final class StayOpenItemView: NSView {
         addSubview(selection)
         title.font = .menuFont(ofSize: 0)
         noteField.font = .menuFont(ofSize: NSFont.smallSystemFontSize)
+        noteField.isSelectable = false  // the click goes to the item
         for v in [check, title, noteField] as [NSView] { addSubview(v) }
         autoresizingMask = .width
         it.view = self
@@ -131,10 +133,14 @@ final class StayOpenItemView: NSView {
         title.stringValue = it.title
         noteField.stringValue = note ?? ""
         noteField.isHidden = note == nil
-        title.sizeToFit(); noteField.sizeToFit()
+        title.sizeToFit()
+        let cell = noteField.cell!, big = CGFloat.greatestFiniteMagnitude
+        noteLine = cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: big, height: big)).height
+        noteField.setFrameSize(cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: Self.noteWidth, height: big)))
         let w = Self.inset + max(title.frame.width, note == nil ? 0 : noteField.frame.width) + 24
         // with a note: 6 pt more below it, so that it does not touch the next separator
-        let size = NSSize(width: w, height: note == nil ? Self.rowHeight : Self.rowHeight + Self.noteRow + 6)
+        let size = NSSize(width: w, height: note == nil ? Self.rowHeight
+                          : Self.rowHeight + Self.noteRow + 6 + noteField.frame.height - noteLine)
         needsLayout = true
         needsDisplay = true
         // The menu widens the view to its own width, so only a wider text or a new height is a change.
@@ -151,9 +157,9 @@ final class StayOpenItemView: NSView {
     }
     override func layout() {
         selection.frame = bounds.insetBy(dx: 5, dy: 0)
-        // centers: the title 12 pt from the top, the note 14 pt below it, as a regular item's subtitle
+        // centers: the title 12 pt from the top, the note's first line 14 pt below it, as a regular item's subtitle
         title.setFrameOrigin(NSPoint(x: Self.inset, y: bounds.height - 12 - title.frame.height / 2))
-        noteField.setFrameOrigin(NSPoint(x: Self.inset, y: bounds.height - 26 - noteField.frame.height / 2))
+        noteField.setFrameOrigin(NSPoint(x: Self.inset, y: bounds.height - 26 + noteLine / 2 - noteField.frame.height))
         check.sizeToFit()
         check.setFrameOrigin(NSPoint(x: 16 - check.frame.width / 2, y: bounds.height - 12 - check.frame.height / 2))
     }
@@ -196,17 +202,34 @@ struct PadError: LocalizedError {
     init(_ s: String) { errorDescription = s }
 }
 
+// A copy on a disk that is not connected is offline: it stays in the lists. A copy is gone when its disk is connected
+// and the app is not there.
+enum Presence { case here, offline, gone }
+
+// Game copies. The game runs from a Steam copy (started through Steam) or from the copy that the pathofexile2.com version
+// keeps in its data folder: started from elsewhere, it restarts into that copy. So the list holds the copies found in
+// these places, the copies added by hand or by switching to the running game (gameApps), the copies PoE2Pad is kept in
+// (installedApps: a game update puts the original library back) and the current copy (currentGame), all by path.
+// Install, Remove and the game status act on the current copy.
 enum Game {
     static let fm = FileManager.default
     static let ours = Bundle.main.url(forResource: "libsteam_api", withExtension: "dylib")
+    static let id = "com.GGG.PathOfExile2"
+    // POE2PAD_GAME_DIR is the Frameworks folder of the only copy, to test installation on a copy; the lists of that
+    // test are kept apart from the real ones.
+    static let testDir = ProcessInfo.processInfo.environment["POE2PAD_GAME_DIR"]
+    static let d = testDir == nil ? UserDefaults.standard : UserDefaults(suiteName: "local.poe2pad.test")!
 
-    // The game's Frameworks folder: the app chosen in the menu (gameApp); otherwise the Steam game folder (the main
-    // library and the extra ones from libraryfolders.vdf); otherwise the game app known to the system by its bundle
-    // identifier (the standalone version). POE2PAD_GAME_DIR overrides the folder, to test installation on a copy.
-    static var frameworks: URL? {
-        if let d = ProcessInfo.processInfo.environment["POE2PAD_GAME_DIR"] { return URL(fileURLWithPath: d) }
-        if let app = UserDefaults.standard.string(forKey: "gameApp") { return supported(URL(fileURLWithPath: app)) }
-        let steam = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Steam")
+    static func frameworks(_ app: URL) -> URL { testDir == nil ? app.appendingPathComponent("Contents/Frameworks") : app }
+    // Only an app that has libsteam_api.dylib can load the library.
+    static func supported(_ app: URL) -> Bool { fm.fileExists(atPath: app.appendingPathComponent("Contents/Frameworks/libsteam_api.dylib").path) }
+
+    // The Steam game folder in the main library and in the extra ones from libraryfolders.vdf, then the data folder of
+    // the pathofexile2.com version.
+    static var found: [URL] {
+        if let t = testDir { return [URL(fileURLWithPath: t)] }
+        let home = fm.homeDirectoryForCurrentUser
+        let steam = home.appendingPathComponent("Library/Application Support/Steam")
         var roots = [steam.path]
         if let vdf = try? String(contentsOf: steam.appendingPathComponent("steamapps/libraryfolders.vdf"), encoding: .utf8) {
             for line in vdf.split(separator: "\n") {
@@ -214,22 +237,116 @@ enum Game {
                 if f.count >= 4 && f[1] == "path" { roots.append(f[3]) }
             }
         }
-        if let fw = roots.lazy.compactMap({
-            supported(URL(fileURLWithPath: $0).appendingPathComponent("steamapps/common/Path of Exile 2/PathOfExileClient.app"))
-        }).first { return fw }
-        return NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.GGG.PathOfExile2").flatMap(supported)
+        var apps = [URL]()
+        for app in roots.map({ URL(fileURLWithPath: $0).appendingPathComponent("steamapps/common/Path of Exile 2/PathOfExileClient.app") })
+            + [home.appendingPathComponent("Library/Application Support/Path of Exile 2/Path of Exile 2.app")]
+        where supported(app) && !apps.contains(app) { apps.append(app) }  // the main library is in libraryfolders.vdf too
+        return apps
     }
 
-    // Only an app that has libsteam_api.dylib can load the library.
-    static func supported(_ app: URL) -> URL? {
-        let fw = app.appendingPathComponent("Contents/Frameworks")
-        return fm.fileExists(atPath: fw.appendingPathComponent("libsteam_api.dylib").path) ? fw : nil
-    }
-    static var app: URL? { frameworks?.deletingLastPathComponent().deletingLastPathComponent() }
-    static var notFound: PadError { PadError(L("Path of Exile 2 was not found. Choose it in the PoE2Pad menu: “Choose Game…”.")) }
+    static var gameApps: [String] { get { d.stringArray(forKey: "gameApps") ?? [] } set { d.set(newValue, forKey: "gameApps") } }
+    static var installedApps: [String] { get { d.stringArray(forKey: "installedApps") ?? [] } set { d.set(newValue, forKey: "installedApps") } }
+    static var currentGame: String? { get { d.string(forKey: "currentGame") } set { d.set(newValue, forKey: "currentGame") } }
 
-    static var state: GameState {
-        guard let fw = frameworks, let cur = try? Data(contentsOf: fw.appendingPathComponent("libsteam_api.dylib")) else { return .noGame }
+    // The chosen copy; until one is chosen, the running one, else the first found.
+    static var current: URL? {
+        if testDir == nil, let p = currentGame { return URL(fileURLWithPath: p) }
+        return running?.app ?? found.first
+    }
+    static var copies: [URL] {
+        var paths = found.map(\.path)
+        for p in gameApps + installedApps + [current?.path].compactMap({ $0 }) where !paths.contains(p) { paths.append(p) }
+        return paths.map { URL(fileURLWithPath: $0) }
+    }
+    static func keep(_ app: URL, _ on: Bool) {
+        installedApps.removeAll { $0 == app.path }
+        if on { installedApps.append(app.path) }
+    }
+    static func forget(_ path: String) {
+        gameApps.removeAll { $0 == path }
+        installedApps.removeAll { $0 == path }
+        if currentGame == path { currentGame = nil }
+    }
+    static func presence(_ app: URL) -> Presence {
+        if fm.fileExists(atPath: app.path) { return .here }
+        let c = app.pathComponents  // "/", "Volumes", name, …
+        return c.count > 2 && c[1] == "Volumes" && !fm.fileExists(atPath: "/Volumes/" + c[2]) ? .offline : .gone
+    }
+    static func volume(_ app: URL) -> String { app.pathComponents.count > 2 ? app.pathComponents[2] : "" }
+    // The game version and build from its executable (Info.plist has 1.0 as the version): the strings " tags/1.0.0cc" and
+    // " 334594" stand next to each other in __TEXT,__cstring, as the game joins them for its crash reports. Only the
+    // Mach-O header and that section (about 260 KB of 84 MB) are read, each time: a game update changes them.
+    // shortcut: a thin 64-bit executable only (the Steam and the site copies are arm64 only); a universal one gives nil.
+    static func version(_ app: URL) -> (version: String, build: String)? {
+        guard let exe = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist"))?["CFBundleExecutable"] as? String,
+              let f = try? FileHandle(forReadingFrom: app.appendingPathComponent("Contents/MacOS/" + exe)) else { return nil }
+        defer { try? f.close() }
+        func read(_ at: Int, _ n: Int) -> Data? { (try? f.seek(toOffset: UInt64(at))).flatMap { _ in try? f.read(upToCount: n) } }
+        func u32(_ d: Data, _ o: Int) -> Int { Int(d.subdata(in: o..<o + 4).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }) }
+        func name(_ d: Data, _ o: Int) -> String { String(decoding: d.subdata(in: o..<o + 16).prefix { $0 != 0 }, as: UTF8.self) }
+        guard let h = read(0, 32), h.count == 32, u32(h, 0) == 0xfeedfacf, let cmds = read(32, u32(h, 20)) else { return nil }
+        var o = 0, sec: Data?
+        for _ in 0..<u32(h, 16) where sec == nil && o + 8 <= cmds.count {
+            if u32(cmds, o) == 0x19 {  // LC_SEGMENT_64: its sections follow, 80 bytes each
+                for s in stride(from: o + 72, to: min(o + 72 + u32(cmds, o + 64) * 80, cmds.count - 79), by: 80)
+                where name(cmds, s) == "__cstring" && name(cmds, s + 16) == "__TEXT" {
+                    sec = read(u32(cmds, s + 48), u32(cmds, s + 40))  // offset, size (the low half of the 64-bit size)
+                }
+            }
+            o += u32(cmds, o + 4)
+        }
+        guard let sec else { return nil }
+        let tag = Data("\0 tags/".utf8)
+        var from = sec.startIndex
+        while let r = sec.range(of: tag, in: from..<sec.endIndex) {
+            from = r.upperBound
+            let p = sec[r.upperBound...].split(separator: 0, maxSplits: 2, omittingEmptySubsequences: false)
+            guard p.count == 3 else { break }
+            let v = String(decoding: p[0], as: UTF8.self), b = String(decoding: p[1], as: UTF8.self).dropFirst()
+            if p[1].first == 0x20, !b.isEmpty, b.allSatisfy({ $0.isASCII && $0.isNumber }) { return (v, String(b)) }
+        }
+        return nil
+    }
+    // At start: the copies deleted since leave the lists without a message.
+    static func prune() {
+        for p in Set(gameApps + installedApps + [currentGame].compactMap { $0 }) where presence(URL(fileURLWithPath: p)) == .gone { forget(p) }
+    }
+    // PoE2Pad 0.1.2 kept one copy: gameApp (chosen by hand; otherwise the first copy found) and installed (PoE2Pad kept in it).
+    static func migrate() {
+        guard d.object(forKey: "gameApp") != nil || d.object(forKey: "installed") != nil else { return }
+        let installed = d.bool(forKey: "installed")
+        if let p = d.string(forKey: "gameApp") ?? (installed ? found.first?.path : nil) {
+            if !found.map(\.path).contains(p) { gameApps.append(p) }
+            currentGame = p
+            if installed { installedApps.append(p) }
+        }
+        d.removeObject(forKey: "gameApp")
+        d.removeObject(forKey: "installed")
+    }
+
+    // The running game, once it has run for 10 s, and not a temporary copy (the pathofexile2.com updater).
+    // shortcut: 10 s is a guess at how long a copy that only starts the game runs before the restart, not measured;
+    // measure it if such a copy shows up in the menu.
+    static var running: (app: URL, pid: pid_t)? {
+        for a in NSRunningApplication.runningApplications(withBundleIdentifier: id) {
+            guard let u = a.bundleURL, !u.path.hasPrefix("/private/var/folders/"), !u.path.hasPrefix("/var/folders/"),
+                  Date().timeIntervalSince(a.launchDate ?? .distantPast) >= 10 else { continue }
+            return (URL(fileURLWithPath: u.path), a.processIdentifier)
+        }
+        return nil
+    }
+    // Written by the library at game start: the game's pid and whether its hooks are installed (1 or 0). A file in a
+    // copy can be PoE2Pad's while the running game has the original library loaded.
+    static var loaded: (pid: pid_t, hooked: Bool)? {
+        let url = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/PoE2Pad/loaded")
+        guard let f = try? String(contentsOf: url, encoding: .utf8).split(separator: "\n"), f.count == 2, let pid = pid_t(f[0]) else { return nil }
+        return (pid, f[1] == "1")
+    }
+
+    static var notFound: PadError { PadError(L("Path of Exile 2 was not found. Add it in the PoE2Pad menu: “Game Copy → Add Game Copy…”.")) }
+
+    static func state(_ app: URL) -> GameState {
+        guard let cur = try? Data(contentsOf: frameworks(app).appendingPathComponent("libsteam_api.dylib")) else { return .noGame }
         guard cur.range(of: Data("local.poe2pad".utf8)) != nil else { return .original }
         return ours.flatMap { try? Data(contentsOf: $0) } == cur ? .current : .outdated
     }
@@ -248,11 +365,11 @@ enum Game {
         }
     }
 
-    static func install() throws {
-        guard let fw = frameworks else { throw notFound }
+    static func install(_ app: URL) throws {
+        let fw = frameworks(app)
         guard let ours else { throw PadError(L("The app has no library for the game: the build is incomplete.")) }
                 let lib = fw.appendingPathComponent("libsteam_api.dylib"), orig = original(fw)
-        if state == .original {
+        if state(app) == .original {
             try fm.createDirectory(at: orig.deletingLastPathComponent(), withIntermediateDirectories: true)
             try put(lib, orig)
         }
@@ -260,9 +377,9 @@ enum Game {
         try put(ours, lib)
     }
 
-    static func uninstall() throws {
-        guard let fw = frameworks else { throw notFound }
-        if state == .original { return }
+    static func uninstall(_ app: URL) throws {
+        let fw = frameworks(app)
+        if state(app) == .original { return }
                 let orig = original(fw)
         guard fm.fileExists(atPath: orig.path) else { throw restoreHint }
         try put(orig, fw.appendingPathComponent("libsteam_api.dylib"))
@@ -384,6 +501,8 @@ final class Pad: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.updateMenu()
         }
         GCController.shouldMonitorBackgroundEvents = true
+        Game.migrate()
+        Game.prune()
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         updateMenu()
         setupHID()
@@ -395,15 +514,12 @@ final class Pad: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.maintain() }
     }
 
-    // The library was installed (installed), but after a game update the real library is back, or a library from
+    // In a copy PoE2Pad is kept in (installedApps), after a game update the real library is back, or a library from
     // an earlier PoE2Pad version is in place: install again, at launch and once a minute. The menu and the icon
     // badge are refreshed too: the game can be updated, moved or deleted while PoE2Pad runs.
-    var installed: Bool {
-        get { UserDefaults.standard.bool(forKey: "installed") }
-        set { UserDefaults.standard.set(newValue, forKey: "installed") }
-    }
     func maintain() {
-        if installed, [.original, .outdated].contains(Game.state) { try? Game.install() }
+        for app in Game.copies where Game.installedApps.contains(app.path) && Game.presence(app) == .here
+            && [.original, .outdated].contains(Game.state(app)) { try? Game.install(app) }
         if lastCheck.map({ Date().timeIntervalSince($0) > 86400 }) ?? true { checkUpdate(manual: false) }
         updateMenu()
     }
@@ -441,9 +557,11 @@ final class Pad: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func toggleInstall() {
+        guard let app = Game.current, present(app) else { return }
         do {
-            if Game.state == .current { try Game.uninstall(); installed = false }
-            else { try Game.install(); installed = true }
+            if Game.state(app) == .current { try Game.uninstall(app); Game.keep(app, false) }
+            else { try Game.install(app); Game.keep(app, true) }
+            Game.currentGame = app.path  // a copy taken by default becomes the chosen one
         } catch {
             item.menu?.cancelTracking()  // the item keeps the menu open; the alert needs it closed
             let ns = error as NSError
@@ -463,24 +581,60 @@ final class Pad: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateMenu()
     }
 
-    // For when the game is not found automatically or there are several copies.
-    @objc func chooseGame() {
+    // A copy that is not found automatically. It becomes the current one.
+    @objc func addCopy() {
         let p = NSOpenPanel()
         p.message = L("Choose the Path of Exile 2 app")
         p.prompt = L("Choose")
         p.allowedContentTypes = [.application]
-        p.directoryURL = Game.app?.deletingLastPathComponent() ?? URL(fileURLWithPath: "/Applications")
+        p.directoryURL = Game.current?.deletingLastPathComponent() ?? URL(fileURLWithPath: "/Applications")
         NSApp.activate(ignoringOtherApps: true)
         guard p.runModal() == .OK, let url = p.url else { return }
-        guard Game.supported(url) != nil else {
+        guard Game.supported(url) else {
             let a = NSAlert()
             a.messageText = L("This version of the game is not supported")
             a.informativeText = String(format: L("“%@” has no libsteam_api.dylib library, which PoE2Pad uses to connect to the game."), url.lastPathComponent)
             a.runModal()
             return
         }
-        UserDefaults.standard.set(url.path, forKey: "gameApp")
+        if !Game.copies.map(\.path).contains(url.path) { Game.gameApps.append(url.path) }
+        Game.currentGame = url.path
         updateMenu()
+    }
+    @objc func selectCopy(_ sender: NSMenuItem) {
+        guard let p = sender.representedObject as? String, present(URL(fileURLWithPath: p)) else { return }
+        Game.currentGame = p
+        updateMenu()
+    }
+    @objc func switchToRunning() {
+        guard let r = Game.running else { return }
+        if !Game.copies.map(\.path).contains(r.app.path) { Game.gameApps.append(r.app.path) }
+        Game.currentGame = r.app.path
+        updateMenu()
+    }
+    @objc func copyRunningPath() {
+        guard let r = Game.running else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(r.app.path, forType: .string)
+    }
+    @objc func removeFromList() {
+        guard let app = Game.current else { return }
+        Game.forget(app.path)
+        updateMenu()
+    }
+    // An action on a copy deleted while PoE2Pad runs: the copy leaves the lists, with a message.
+    func present(_ app: URL) -> Bool {
+        guard Game.presence(app) == .gone else { return true }
+        Game.forget(app.path)
+        item.menu?.cancelTracking()
+        let a = NSAlert()
+        a.messageText = L("Game copy not found")
+        a.informativeText = String(format: L("The copy “%@” was moved or deleted. PoE2Pad removed it from the list of game copies."),
+                                   (app.path as NSString).abbreviatingWithTildeInPath)
+        NSApp.activate(ignoringOtherApps: true)
+        a.runModal()
+        updateMenu()
+        return false
     }
 
     // Mode at game start (startGamepad; if missing, gamepadMode from earlier versions). The library reads it once
@@ -490,10 +644,11 @@ final class Pad: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return d.object(forKey: "startGamepad") as? Bool ?? d.object(forKey: "gamepadMode") as? Bool ?? true
     }
     var gamepadMode: Bool { UserDefaults.standard.object(forKey: "gamepadMode") as? Bool ?? true }
-    var gameRunning: Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: "com.GGG.PathOfExile2").isEmpty }
-    var supportInstalled = false  // as of the last menu update
-    // Known only while the game is running with the library installed.
-    var liveMode: Bool? { gameRunning && supportInstalled ? gamepadMode : nil }
+    // Known only while the running game has the library loaded with its hooks installed.
+    var liveMode: Bool? {
+        guard let r = Game.running, let m = Game.loaded, m.pid == r.pid, m.hooked else { return nil }
+        return gamepadMode
+    }
     // The model of each player's controller, one per line ("" for no player), written by the library to a file: writing
     // the preferences from the game process made the game crash.
     var players: [String] {
@@ -502,7 +657,10 @@ final class Pad: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return s.components(separatedBy: "\n").prefix(2).map { String($0) }
     }
     var coopActive: Bool { liveMode != nil && players.count == 2 && !players[1].isEmpty }
-    var modeKey: String { "\(String(describing: liveMode))\(startGamepad)\(liveMode != nil ? players.joined(separator: "|") : "")" }
+    var modeKey: String {
+        let run = Game.running.map { "\($0.app.path) \($0.pid)" } ?? ""
+        return "\(String(describing: liveMode))\(startGamepad)\(liveMode != nil ? players.joined(separator: "|") : "")\(run)\(String(describing: Game.loaded))"
+    }
     // The library swaps the players' controllers when this counter changes.
     @objc func swapPlayers() {
         let d = UserDefaults.standard
@@ -558,15 +716,60 @@ final class Pad: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var swapItem: NSMenuItem!, swapSeparator: NSMenuItem!  // shown in local co-op only
     var shownKey: String?
     var choiceItems = [(NSMenuItem, String)](), langItems = [NSMenuItem]()  // choiceItems: (item, preference key)
+    // The running game when it is not the current copy: its path and state, with a switch to it.
+    var runItem: NSMenuItem!, switchItem: NSMenuItem!, copyPathItem: NSMenuItem!, runSeparator: NSMenuItem!
+    // The Game Copy submenu: one row per copy at the top (the current one checked), then the actions.
+    var copyMenu: NSMenu!, copyItems = [NSMenuItem](), copySeparator: NSMenuItem!, forgetItem: NSMenuItem!
+
+    // "path · version, build" of a copy, under the game support line.
+    func place(_ app: URL) -> String {
+        let p = (app.path as NSString).abbreviatingWithTildeInPath
+        return Game.version(app).map { p + " · " + String(format: L("version %@, build %@"), $0.version, $0.build) } ?? p
+    }
+    // "path · version, build · state" of a copy, in its row and under the running game.
+    func copyNote(_ app: URL) -> String {
+        let s: String
+        switch Game.presence(app) {
+        case .offline: s = String(format: L("disk “%@” not connected"), Game.volume(app))
+        case .gone: s = L("not found")
+        case .here: s = L([.noGame: "not supported", .original: "PoE2Pad not installed", .current: "PoE2Pad installed",
+                           .outdated: "PoE2Pad: previous version"][Game.state(app)]!)
+        }
+        return place(app) + " · " + s
+    }
+    func updateCopyItems(current: URL?, running: URL?) {
+        let apps = Game.copies
+        while copyItems.count < apps.count {
+            let it = NSMenuItem(title: "", action: #selector(selectCopy(_:)), keyEquivalent: "")
+            it.target = self
+            _ = StayOpenItemView(it)
+            copyMenu.insertItem(it, at: copyItems.count)
+            copyItems.append(it)
+        }
+        while copyItems.count > apps.count { copyMenu.removeItem(copyItems.removeLast()) }
+        copySeparator.isHidden = apps.isEmpty
+        for (it, app) in zip(copyItems, apps) {
+            it.title = app.path.contains("/steamapps/common/") ? "Steam" : app.deletingPathExtension().lastPathComponent
+            it.representedObject = app.path
+            it.state = app.path == current?.path ? .on : .off
+            let v = it.view as? StayOpenItemView
+            v?.note = copyNote(app) + (app.path == running?.path ? " · " + L("running") : "")
+            v?.sync()
+        }
+    }
+
     func updateMenu() {
         if item.menu == nil { buildMenu() }
-        let st = Game.state
-        supportInstalled = st == .current || st == .outdated
+        let cur = Game.current, presence = cur.map(Game.presence)
+        let st = cur != nil && presence == .here ? Game.state(cur!) : .noGame
+        let run = Game.running
         shownKey = modeKey
         let live = liveMode
         let shown = live ?? startGamepad  // the mode in the game, or the start mode when the game is not running
-        let stateText = L([.noGame: "Path of Exile 2 not found", .original: "Game support: not installed",
-                           .current: "Game support: installed", .outdated: "Game support: previous version"][st]!)
+        let stateText = cur == nil ? L("Path of Exile 2 not found") : presence == .offline ? L("Game copy unavailable")
+            : presence == .gone ? L("Game copy not found")
+            : L([.noGame: "This version of the game is not supported", .original: "Game support: not installed",
+                 .current: "Game support: installed", .outdated: "Game support: previous version"][st]!)
         // Action needed: install, update, or choose the game; otherwise a newer PoE2Pad.
         var badge = [.noGame: "questionmark", .original: "arrow.down", .outdated: "arrow.clockwise"][st]
         let modeText = shown ? L("PoE2Pad: controller in game") : L("PoE2Pad: mouse and keyboard")
@@ -578,8 +781,21 @@ final class Pad: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.button?.setAccessibilityLabel(badge == nil ? modeText : modeText + ". " + why)
         updatePadItems()
         startItem.state = startGamepad ? .on : .off
-        liveItem.title = live == true ? L("In game now: controller") : L("In game now: mouse and keyboard")
-        liveItem.isHidden = live == nil
+        // The game runs from the current copy: whether PoE2Pad works in it. From another copy: that copy, with a switch to it.
+        let runsCurrent = run != nil && run!.app.path == cur?.path
+        if let live { liveItem.title = L(live ? "In game now: controller" : "In game now: mouse and keyboard") }
+        else if runsCurrent {
+            liveItem.title = Game.loaded?.pid == run!.pid ? L("PoE2Pad could not connect to this game version")
+                : [.current, .outdated].contains(st) ? L("Restart the game to turn on PoE2Pad") : L("Game is running without PoE2Pad")
+        }
+        liveItem.isHidden = live == nil && !runsCurrent
+        let other = run != nil && !runsCurrent
+        for it in [runItem, switchItem, copyPathItem, runSeparator] as [NSMenuItem] { it.isHidden = !other }
+        if let r = run, other {
+            let note = copyNote(r.app)
+            runItem.toolTip = note
+            if #available(macOS 14.4, *) { runItem.subtitle = note }
+        }
         // Local co-op: swap the players' controllers; one player in controller mode: move to the next controller.
         let canSwitch = coopActive || (live == true && padCount >= 2)
         swapItem.title = L(coopActive ? "Swap Players' Controllers" : "Switch Controller")
@@ -593,11 +809,17 @@ final class Pad: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let lang = UserDefaults.standard.string(forKey: "language")
         for it in langItems { it.state = (it.representedObject as? String) == lang ? .on : .off }
         gameItem.title = stateText
-        let loc = Game.app.map { ($0.path as NSString).abbreviatingWithTildeInPath }  // path of the selected game
+        let loc = cur.map { presence == .offline ? copyNote($0) : place($0) }
+            ?? L("Start the game or add its copy")
         gameItem.toolTip = loc
         if #available(macOS 14.4, *) { gameItem.subtitle = loc }
         installItem.title = L(st == .current ? "Remove from Game" : st == .outdated ? "Update in Game" : "Install in Game")
-        installItem.isHidden = st == .noGame
+        // Dimmed with no copy to act on; on a deleted copy the click says so (present).
+        installItem.action = cur != nil && presence != .offline && (presence == .gone || st != .noGame) ? #selector(toggleInstall) : nil
+        // Only a copy not found automatically, and not while PoE2Pad is in it: there it would stay untracked.
+        let canForget = cur.map { !Game.found.map(\.path).contains($0.path) && !(presence == .here && [.current, .outdated].contains(st)) } ?? false
+        forgetItem.action = canForget ? #selector(removeFromList) : nil
+        updateCopyItems(current: cur, running: run?.app)
         var title = L("Check for Updates…"), note: String? = String(format: L("Version %@"), appVersion)  // under the title
         switch update {
         case .idle: break
@@ -661,13 +883,34 @@ final class Pad: NSObject, NSApplicationDelegate, NSMenuDelegate {
         lt.submenu = lsub
         m.addItem(lt)
         m.addItem(.separator())
+        runItem = fixed(NSMenuItem(title: "", action: nil, keyEquivalent: ""), "Game is running from another copy")
+        m.addItem(runItem)
+        switchItem = fixed(NSMenuItem(title: "", action: #selector(switchToRunning), keyEquivalent: ""), "Switch to Running Game")
+        switchItem.target = self
+        m.addItem(stay(switchItem))
+        copyPathItem = fixed(NSMenuItem(title: "", action: #selector(copyRunningPath), keyEquivalent: ""), "Copy Path")
+        copyPathItem.target = self
+        m.addItem(copyPathItem)
+        runSeparator = .separator()
+        m.addItem(runSeparator)
         gameItem = m.addItem(withTitle: "", action: nil, keyEquivalent: "")
         installItem = NSMenuItem(title: "", action: #selector(toggleInstall), keyEquivalent: "")
         installItem.target = self
         m.addItem(stay(installItem))
-        let choose = fixed(NSMenuItem(title: "", action: #selector(chooseGame), keyEquivalent: ""), "Choose Game…")
-        choose.target = self
-        m.addItem(choose)
+        let copyTitle = fixed(NSMenuItem(title: "", action: nil, keyEquivalent: ""), "Game Copy")
+        copyMenu = NSMenu()
+        copyItems = []
+        copySeparator = .separator()  // the copy rows go above it (updateCopyItems)
+        copyMenu.addItem(copySeparator)
+        let add = fixed(NSMenuItem(title: "", action: #selector(addCopy), keyEquivalent: ""), "Add Game Copy…")
+        add.target = self
+        keepStateColumn(add)
+        copyMenu.addItem(add)
+        forgetItem = fixed(NSMenuItem(title: "", action: #selector(removeFromList), keyEquivalent: ""), "Remove Copy from List")
+        forgetItem.target = self
+        copyMenu.addItem(stay(forgetItem))
+        copyTitle.submenu = copyMenu
+        m.addItem(copyTitle)
         m.addItem(.separator())
         logItem = fixed(NSMenuItem(title: "", action: #selector(toggleLog), keyEquivalent: ""), "Keep Log")
         logItem.target = self
@@ -696,12 +939,16 @@ final class Pad: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
 setLanguage(UserDefaults.standard.string(forKey: "language"))
 
-// Without the menu: PoE2Pad --install | --uninstall (used by build.sh install).
+// Without the menu, on the current copy: PoE2Pad --install | --uninstall (used by build.sh install).
 if let cmd = CommandLine.arguments.dropFirst().first, cmd == "--install" || cmd == "--uninstall" {
+    Game.migrate()
+    Game.prune()
     do {
-        if cmd == "--install" { try Game.install() } else { try Game.uninstall() }
-        UserDefaults.standard.set(cmd == "--install", forKey: "installed")
-        print(L(cmd == "--install" ? "Installed into" : "Removed from"), Game.frameworks?.path ?? "?")
+        guard let app = Game.current else { throw Game.notFound }
+        if cmd == "--install" { try Game.install(app) } else { try Game.uninstall(app) }
+        Game.keep(app, cmd == "--install")
+        Game.currentGame = app.path
+        print(L(cmd == "--install" ? "Installed into" : "Removed from"), Game.frameworks(app).path)
         exit(0)
     } catch {
         FileHandle.standardError.write(Data((String(format: L("Error: %@"), error.localizedDescription) + "\n").utf8))
