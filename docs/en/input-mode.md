@@ -2,8 +2,9 @@
 
 [← Contents](README.md) · [Русский](../ru/input-mode.md)
 
-How the library moves the game to the controller and back: why the setting reads as mouse, how the switch runs, how
-the world UI is built, what happens on entering the world, and how skills and the cursor work.
+How the library moves the game to the controller and back: why the setting reads as mouse and how the library corrects
+the read, how the switch runs, how the world UI is built, what happens on entering the world, and how skills and the
+cursor work.
 
 ## The “Controller” setting reads as mouse
 
@@ -27,22 +28,54 @@ only the second key.
 
 ### The bug
 
-Writing the value “Controller” works correctly. The bug is on the read side: one game function reads the input mode
-from the setting (it is not in `spec.py`; below it is called the mode reader), and in the Mac client it has no branch
-for the controller: for `gamepad` it returns 1.
+Writing the value “Controller” works correctly. The bug is on the read side: one game function, `MODE_READ` (below it is
+called the mode reader), reads the input mode from the setting, and in the Mac client it does not recognize `gamepad`.
+Such a value goes to the branch for unknown values: a call whose result is dropped (`MODE_READ_ELSE`), after which the
+function returns 1, mouse. The game calls the reader directly, not through a vtable, from many places, so it cannot be
+hooked.
 
-The game calls it directly, not through a vtable, so it cannot be hooked. The library works around each place where
-its result breaks something:
+### Correcting the read
+
+Code pages cannot be written, so once the hooks are installed `mrb_install` sets a hardware breakpoint on the
+`MODE_READ_ELSE` call ([hardware breakpoint](concepts.md#hardware-breakpoint)):
+
+- The breakpoint is set on every thread of the game, and new threads inherit it. If the system refuses this, the
+  library's 2-second timer sets it on new threads.
+- A thread that reaches the call stops, and the library's exception thread (`mrb_server`) passes its registers to the
+  handler `mrb_handle`. For `gamepad`, while the game is on the controller (`GET_MODE` returns 2), the handler makes the
+  reader return 2, as on Windows; otherwise the thread makes the call itself, and the reader returns 1 as before.
+- The handler reads the setting string from the reader's frame. It only reads memory and takes no lock: the game thread
+  waits for its answer.
+- A stop costs the thread a few microseconds. In tests the game stopped up to 138 times a minute; `mouse_and_keyboard`
+  and `wasd` do not reach the call.
+
+While the game is on the mouse, `gamepad` still reads as 1: the setting can hold `gamepad` then (the game was started in
+controller mode with no controller connected, or “Controller” is chosen and the switch is postponed), and with 2 the
+world would rebuild its UI for the controller.
+
+The breakpoint is not set, and only the workarounds below remain, if `MODE_READ` or `MODE_READ_ELSE` is not found, if
+the instructions around the call differ from those of the reference build (`mrb_install` checks six of them), or if the
+system refuses the breakpoint. Besides, every 2 seconds the timer checks that the breakpoint's exceptions still come to
+the library: if another handler has taken them, each stop would go to it and crash the game, so the library removes the
+breakpoint and goes back to the workarounds. Each case has its own line in the [log](library.md#log-lines).
+
+### Workarounds
+
+The read is corrected only while the game is on the controller. The library works around each place where the result 1
+breaks something; this is needed when the setting changes before the switch, in the options while the game is on the
+mouse and the setting holds `gamepad`, and everywhere while the breakpoint is not set:
 
 | Reader | Effect | Workaround |
 |---|---|---|
 | the input handler's reaction to a setting change | puts the game back on mouse | `h_setting` ([game options](game-options.md#the-players-choice)) |
 | the UI scheme check in the world | the UI is rebuilt continuously | `h_ingame_update` ([world UI](#world-ui)) |
-| the player action dispatcher | skills are not executed | `h_slot20`, `h_slot25` ([skills](#skills)) |
+| the player action dispatcher | skills are not executed | without the breakpoint: `h_slot20`, `h_slot25` ([skills](#skills)) |
 | the “Input Method” list | mouse is selected | `h_set_sel` ([game options](game-options.md#selection-in-the-list)) |
 | accepting the options (“Save”) | writes mouse | `h_setting` ([game options](game-options.md#save-and-cancel)) |
 | the “Input” options tab | mouse items are shown, controller settings are hidden | `h_page_update` ([game options](game-options.md#the-input-tab)) |
 | the input mode message | names mouse | `h_toast` ([game options](game-options.md#the-input-mode-message)) |
+
+`h_ingame_update` stays on with the breakpoint too: besides the check, it orders the UI builds ([world UI](#world-ui)).
 
 The library itself reads the setting as stored: `setting_mode` calls `CFG_GET`, a core target.
 
@@ -120,8 +153,8 @@ not change in either case. The other cases are in [controller disconnection](con
 
 The in-game state update (`INGAME_UPDATE`, method 2 of the `INGAME_VT` vtable) is called every frame. On a timer
 (`OFF_WORLD_UI_TIMER`) it compares the scheme of the built UI with the scheme derived from the setting and rebuilds the
-UI if they differ. With the controller, scheme 1 is built, but the setting yields 0, so the UI would be rebuilt
-continuously.
+UI if they differ. With the controller, scheme 1 is built, but without the corrected read the setting yields 0, so the
+UI would be rebuilt continuously.
 
 `h_ingame_update` hooks this update:
 
@@ -212,18 +245,26 @@ When the area changes, the session is created anew and the same steps run for th
 ### Why skills are not executed
 
 The player controller handler (`PLAYER_VT[20]`) passes button presses to the action dispatcher, which rejects them if
-the scheme of the built UI differs from the scheme derived from the setting. With the controller, scheme 1 is built
-and the setting yields 0, so controller skills are not executed, and the game gives no indication of it.
+the scheme of the built UI differs from the scheme derived from the setting. With the controller, scheme 1 is built.
+With the [corrected read](#correcting-the-read) the setting yields 1 too, and the dispatcher passes controller skills by
+itself. Without it the setting yields 0, so controller skills are not executed, and the game gives no indication of it.
 
 The built scheme is stored in the scheme object (its address is in the in-game state at `OFF_WORLD_HUD`) as a scheme
 byte and a “scheme is set” byte.
 
 ### Scheme substitution
 
+Only while the breakpoint is not set:
+
 - For the duration of the handler call, `h_slot20` writes “scheme is set, scheme 0” there, which makes the
   dispatcher's check pass, and restores the real values right after the call.
 - Action execution (`PLAYER_VT[25]`) calls UI panels that read the same scheme. So `h_slot25` restores the real scheme
   for the duration of the execution and then puts 0 back.
+
+> [!WARNING]
+> The handler also calls UI panels directly, and they see the substituted scheme 0 as well. With the “Overlay Map”
+> action on the “Secondary Skill Set” (LT), the game crashes this way
+> ([#2](https://github.com/coperius/PoE2Pad/issues/2)). With the corrected read nothing is substituted.
 
 ### When the scheme is not substituted
 
@@ -235,8 +276,8 @@ byte and a “scheme is set” byte.
 - **While there is no session** and **while the controller scheme is not built.**
 
 > [!NOTE]
-> The buttons of byte 0 do not need the dispatcher's check, but a skill pressed at the same time as one of them is not
-> executed.
+> Without the breakpoint, a skill pressed at the same time as one of the byte 0 buttons is not executed: these buttons
+> do not need the dispatcher's check, and the scheme is not substituted while they are held.
 
 ## Cursor and mouse
 

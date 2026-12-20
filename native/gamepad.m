@@ -1152,10 +1152,10 @@ static uint64_t guarded(uint64_t (*fn)(uint8_t *, void *, float), uint8_t *gs, v
 
 // ---------- UI scheme, skills ----------
 // Hook for the in-game state update. The original periodically compares the scheme of the built UI with the scheme
-// derived from the setting and rebuilds the UI on a mismatch. On the Mac "gamepad" in the setting reads as mouse, so
-// the controller scheme would be rebuilt endlessly. While the game is on the controller, scheme 1 is built once and
-// the check is skipped; when the mode is turned off, scheme 0 is built once. The rest repeats the original: the
-// timer, the build scheduler, the tail call to the rest of the update.
+// derived from the setting and rebuilds the UI on a mismatch. On the Mac "gamepad" in the setting reads as mouse unless
+// the mode read is corrected (below), so the controller scheme would be rebuilt endlessly. While the game is on the
+// controller, scheme 1 is built once and the check is skipped; when the mode is turned off, scheme 0 is built once. The
+// rest repeats the original: the timer, the build scheduler, the tail call to the rest of the update.
 static void *mouse_gs;  // world where the mouse scheme was built once at entry in mode 2
 // A scheme rebuild writes the input mode to the setting: marked as the library's own write (h_setting).
 static void set_scheme(uint8_t *gs, int scheme) {
@@ -1274,9 +1274,10 @@ static uint64_t h_ingame_update(uint8_t *gs, void *a2, float dt) {
 // function return 2 as on Windows (x19 = 2, on to the return path, which frees the string); otherwise it makes the call
 // as the thread would have (lr = pc + 4, pc = callee). With the setting read right, the dispatcher passes controller
 // skills by itself and the UI panels see the real scheme, so h_slot20 makes no scheme override. While the game is on
-// the mouse, "gamepad" still reads as 1, as before: the setting stays "gamepad" when a controller is disconnected, and
-// the world would otherwise rebuild its UI for the controller. If the breakpoint cannot be set, or another handler later
-// takes the breakpoint exceptions, the override is used.
+// the mouse, "gamepad" still reads as 1, as before: the setting can hold "gamepad" then (the game started in controller
+// mode with no controller connected; "Controller" chosen and the switch postponed), and the world would otherwise
+// rebuild its UI for the controller. If the breakpoint cannot be set, or another handler later takes the breakpoint
+// exceptions, the override is used.
 #define MODE_READ RES[SY_MODE_READ]
 #define MODE_READ_ELSE SITE_AT[SITE_MODE_READ_ELSE]  // slid return address of that call (0: not found)
 static uint64_t mrb_pc, mrb_callee, mrb_ret;  // slid: the call (the breakpoint), its callee, the return path after "w19 = 1"
@@ -1505,7 +1506,8 @@ static void mrb_install(void) {
 // the built UI (1, controller) differs from the scheme derived from the setting. Without the breakpoint of the mode
 // read (above) the setting reads as mouse (0) on the Mac, so controller skills silently do nothing. Then, for the
 // duration of the handler call, the scheme object is made to say "scheme 0"; both bytes are restored right after the
-// call. UI panels the handler calls directly see that 0 too (the map overlay on a skill bar crashes this way).
+// call. UI panels the handler calls directly see that 0 too (the "Overlay Map" action on the "Secondary Skill Set"
+// crashes this way).
 static uint8_t *ov_hud;       // the scheme object while the override is on (main thread only)
 static uint8_t ov_s0, ov_s1;  // real values of the scheme byte and the "scheme is set" byte
 static bool ov_on;            // the override is currently applied
@@ -1557,8 +1559,10 @@ static uint64_t h_to_kb(void *self) {
     return ((uint64_t (*)(void *))G(TO_KB_FN))(self);
 }
 
-// Hook for [0]. On a change of GENERAL/user_input_mode the game sets the input mode from the setting again, and the
-// Mac client reads "gamepad" as mouse. While the game is on the controller this reaction is skipped.
+// Hook for [0]. On a change of GENERAL/user_input_mode the game sets the input mode from the setting again, and the Mac
+// client reads "gamepad" as mouse unless the mode read is corrected. The reaction is skipped for "gamepad", where it
+// would set the mouse, and while the game is on the controller, where it would switch the mode at once, past the
+// switching conditions.
 #define CFG_SET RES[SY_CFG_SET]
 static void cfg_write(const wchar_t *key, const wchar_t *val) {  // GENERAL/key = val, marked as the library's own write
     void *cfg = *(void **)((uint8_t *)((void *(*)(void))G(SETTINGS))() + OFF_SETTINGS_CONFIG);
@@ -1578,10 +1582,11 @@ static void h_setting(void *self, void *cfg, const wchar_t *sec, uint64_t sec_n,
     bool general = sec_n == 7 && !wmemcmp(sec, L"GENERAL", 7);
     bool input_mode = general && key_n == 15 && !wmemcmp(key, L"user_input_mode", 15);
     bool last_kbm = general && key_n == 28 && !wmemcmp(key, L"last_selected_KBM_input_mode", 28);
-    // The options panel's accept ("Save", saving on exit) takes a snapshot and then rewrites the input mode from
-    // what the game reads, which on the Mac is mouse instead of "gamepad", followed by last_selected_KBM. That is
-    // not the player's choice: the previous values are restored at once, before the save to disk and the comparison
-    // with the snapshot. The notification loop allows a nested write.
+    // The options panel's accept ("Save", saving on exit) takes a snapshot and then rewrites the input mode from what
+    // the game reads, followed by last_selected_KBM. On the Mac that is mouse instead of "gamepad" unless the mode read
+    // is corrected (then nothing changes and nothing is notified). The mouse is not the player's choice: the previous
+    // values are restored at once, before the save to disk and the comparison with the snapshot. The notification loop
+    // allows a nested write.
     if (!switching && game_running) {
         if (input_mode && atomic_load(&input_setting) == 2 && setting_mode(L"user_input_mode") != 2 && in_accept()) {
             accept_kb = setting_mode(L"last_selected_KBM_input_mode");  // SET_PREF overwrites it next
@@ -1608,16 +1613,17 @@ static void h_setting(void *self, void *cfg, const wchar_t *sec, uint64_t sec_n,
             kb_mode = (uint64_t)m;
             if (atomic_load(&pad_mode)) { atomic_store(&pad_mode, false); write_pref(false); say(tr("game settings: input mode — %s"), m == 4 ? "WASD" : tr("mouse")); }
         }
-        if (m == 2) return;  // the game's reaction would read "gamepad" as mouse and switch back
+        if (m == 2) return;  // off the controller, "gamepad" reads as mouse: the reaction would set the mouse
     }
     if ((switching || (visible() && get_mode() == 2)) && input_mode) return;
     ((void (*)(void *, void *, const wchar_t *, uint64_t, const wchar_t *, uint64_t))G(SETTING_FN))(self, cfg, sec, sec_n, key, key_n);
 }
 
 // The "Input method set to …" message is shown by a settings listener in the world UI, called through the thunk
-// TOAST_VT[0] with an adjusted this. It names the mode the game reads, which on the Mac is mouse for "gamepad", so
-// for "gamepad" the message is shown here with mode 2. The options panel's accept does not change the mode (see
-// h_setting), so no message is shown there.
+// TOAST_VT[0] with an adjusted this. It names the mode the game reads, which on the Mac is mouse for "gamepad" unless
+// the mode read is corrected; it is corrected only while the game is on the controller, and the game usually gets there
+// only after the write. So for "gamepad" the message is shown here with mode 2. The options panel's accept does not
+// change the mode (see h_setting), so no message is shown there.
 #define TOAST_THUNK RES[SY_TOAST_THUNK]
 #define MODE_TOAST RES[SY_MODE_TOAST]
 static void h_toast(void *self, void *cfg, const wchar_t *sec, uint64_t sec_n, const wchar_t *key, uint64_t key_n) {
@@ -1636,9 +1642,10 @@ static void h_toast(void *self, void *cfg, const wchar_t *sec, uint64_t sec_n, c
 // DROPDOWN_VT[174]: (dropdown, const wstring *label, value, 1, 0), where value is {function, mode byte}. After the
 // WASD item (value 4 and the stock WASD label) "Controller" is added: value 2 and the stock label.
 // The list's own handler writes the player's choice to GENERAL/user_input_mode, and SET_PREF(2) writes "gamepad".
-// The options panel keeps a snapshot of the settings: while they differ it shows Save/Cancel, and Cancel restores
-// the snapshot. So the setting string is the source of the choice: h_setting turns the mode on and off from it and
-// h_set_sel selects the list item from it. The game's own comparisons read "gamepad" as mouse and are worked around.
+// The options panel keeps a snapshot of the settings: while they differ it shows Save/Cancel, and Cancel restores the
+// snapshot. So the setting string is the source of the choice: h_setting turns the mode on and off from it and
+// h_set_sel selects the list item from it. The game's own comparisons read "gamepad" as mouse unless the mode read is
+// corrected, and are worked around.
 #define ADD_ITEM RES[SY_ADD_ITEM]
 #define SET_SEL RES[SY_SET_SEL]
 #define LABEL_TEXT RES[SY_LABEL_TEXT]
@@ -1700,19 +1707,19 @@ static uint64_t h_add_item(uint8_t *dd, const wstr_t *label, value_t *val, uint6
 }
 static uint64_t h_set_sel(uint8_t *dd, uint64_t idx) {
     // The game selects the item from the setting when the list is built and when any setting changes (also after
-    // "Cancel"), and on the Mac that never yields the controller. If the setting holds "gamepad", these two
-    // selections are redirected to "Controller". The player's own selection is left alone.
+    // "Cancel"), and on the Mac that yields the controller only while the mode read is corrected. If the setting holds
+    // "gamepad", these two selections are redirected to "Controller". The player's own selection is left alone.
     if (dd == opt_dropdown && idx != opt_pad_index) {
         uint64_t ret = (uint64_t)__builtin_return_address(0);  // reached through a tail call
         if ((site_is(SITE_OPT_SEL_BUILD, ret) || site_is(SITE_OPT_SEL_REFRESH, ret)) && setting_mode(L"user_input_mode") == 2) idx = opt_pad_index;
     }
     return ((uint64_t (*)(uint8_t *, uint64_t))G(SET_SEL))(dd, idx);
 }
-// "Input" options tab. One game function decides what is shown for the input mode: it hides everything that depends
-// on the mode, then shows the mouse/WASD rows and elements, or for the controller the "Controller #…" sections and
-// two more elements. The controller branch is intact but never taken, because the mode is read as mouse. While the
-// setting holds "gamepad", the tab's per-frame update (slot 45) forces the visibility of the controller branch.
-// SET_VISIBLE and ROW_HIDE do nothing if the element is already in that state.
+// "Input" options tab. One game function decides what is shown for the input mode: it hides everything that depends on
+// the mode, then shows the mouse/WASD rows and elements, or for the controller the "Controller #…" sections and two
+// more elements. The controller branch is intact but taken only while the mode read is corrected; otherwise the mode is
+// read as mouse. While the setting holds "gamepad", the tab's per-frame update (slot 45) forces the visibility of the
+// controller branch. SET_VISIBLE and ROW_HIDE do nothing if the element is already in that state.
 #define PAGE_UPDATE RES[SY_PAGE_UPDATE]
 #define ROW_HIDE RES[SY_ROW_HIDE]
 #define SET_VISIBLE RES[SY_SET_VISIBLE]

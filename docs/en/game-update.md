@@ -20,7 +20,7 @@ version and build number are in the first line of the file.
 | A function from a vtable (method 3) | The value of a slot of a found vtable; the slot target is checked against the first part of a signature (`nmin`). |
 | A vtable | Pointers to the found functions in the given slots, in `__DATA_CONST` and `__DATA`. A slot number can be negative (`TOAST_VT` is found by a function three slots before its start). For `DROPDOWN_VT` all matching vtables are taken (up to 8); for the others there must be exactly one match. |
 | The manager stubs | Ten consecutive pointers with the same distances between the targets and the same target code. |
-| A call site (`SITES`) | The function that contains the call is found. The site is described by the instructions before the return address, the call included: 8 to 16 of them, masked as in a signature; for a `BL` to a known function the target is checked too. At load they are searched for from the start of the function up to twice its size in the reference build, and there must be one match. Without it, any return address inside the function is accepted. |
+| A call site (`SITES`) | The function that contains the call is found. The site is described by the instructions before the return address, the call included: 8 to 16 of them, masked as in a signature; for a `BL` to a known function the target is checked too. At load they are searched for from the start of the function up to twice its size in the reference build, and there must be one match. Without it, any return address inside the function is accepted; for `MODE_READ_ELSE` it is not, and the breakpoint is not set. |
 | The `SET_MODE` listener list | From the code of `SET_MODE`: the second `ADRP`+`ADD` pair. |
 
 > [!NOTE]
@@ -94,8 +94,8 @@ treated as not found, which disables its part.
    /tmp/res_check "…/PathOfExileClient.app/Contents/MacOS/Path of Exile 2"
    ```
 2. **Read the log** `~/Library/Logs/PoE2Pad/gamepad.log` ([log lines](library.md#log-lines)). If it contains the lines
-   `search: core found, network found`, `input method in game settings: dropdown vtables N` and
-   `hooks installed (N)`, and no `search: offset …` lines, go to the [in-game check](#in-game-check).
+   `search: core found, network found`, `input method in game settings: dropdown vtables N`, `hooks installed (N)` and
+   `mode read: breakpoint set on N threads`, and no `search: offset …` lines, go to the [in-game check](#in-game-check).
 3. **Enter the addresses of the new build into `spec.py`.**
    - The generator needs `FUNCS`, `SITES`, `MGR_VT` and `MGR_STUBS`.
    - It only copies the `VTABLES` bases into the header so that the log can show that a vtable has moved: they are worth
@@ -126,11 +126,12 @@ treated as not found, which disables its part.
 
 ## In-game check
 
-1. Login screen and character selection: navigation with the stick and the D-pad, confirmation.
+1. Login screen and character selection: navigation with the stick and the D-pad, confirmation; the log contains
+   `mode read: "gamepad" read as the controller`.
 2. Entering the world on the controller: the cursor is hidden (with the default cursor setting), the UI is built with
    the controller scheme right away, and there is no “Input method set to …” message; the log contains
    `entering the world on the controller: session notified`.
-3. Walking, skills, dodge roll.
+3. Walking, skills, dodge roll, the “Secondary Skill Set” (LT) with the “Overlay Map” action on it.
 4. Moving to another area, and skills after that.
 5. Game options:
    - the “Controller” item comes after WASD and has exactly this label;

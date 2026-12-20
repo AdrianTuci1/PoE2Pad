@@ -157,6 +157,7 @@
 "search: call site %s — address %llx (reference build %llx)" = "поиск: точка вызова %s — адрес %llx (в сборке-образце %llx)";
 "search: call site %s — function not found" = "поиск: точка вызова %s — функция не найдена";
 "search: call site %s — not found in function %llx, any call from the function counts" = "поиск: точка вызова %s — в функции %llx не найдена, засчитывается любой вызов из функции";
+"search: call site %s — not found in function %llx" = "поиск: точка вызова %s — в функции %llx не найдена";
 "search: could not parse the image" = "поиск: не удалось разобрать образ";
 "search: manager stubs — %d candidates, not found" = "поиск: заглушки менеджера — кандидатов %d, не найдены";
 "search: MGR_STUBS —%s" = "поиск: MGR_STUBS —%s";

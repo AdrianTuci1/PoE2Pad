@@ -157,6 +157,7 @@
 "search: call site %s — address %llx (reference build %llx)" = "搜尋：呼叫點 %s — 位址 %llx（參考組建 %llx）";
 "search: call site %s — function not found" = "搜尋：呼叫點 %s — 找不到函式";
 "search: call site %s — not found in function %llx, any call from the function counts" = "搜尋：呼叫點 %s — 在函式 %llx 中未找到，該函式中的任一呼叫皆計入";
+"search: call site %s — not found in function %llx" = "搜尋：呼叫點 %s — 在函式 %llx 中未找到";
 "search: could not parse the image" = "搜尋：無法解析映像檔";
 "search: manager stubs — %d candidates, not found" = "搜尋：管理器 stub — %d 個候選，未找到";
 "search: MGR_STUBS —%s" = "搜尋：MGR_STUBS —%s";

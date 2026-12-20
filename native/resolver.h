@@ -304,7 +304,9 @@ static bool resolve_all(void) {
         if (!SITE_START[i]) { say(tr("search: call site %s — function not found"), g->name); continue; }
         SITE_AT[i] = site_find(i);
         uint64_t at = SITE_AT[i] - (uint64_t)slide, old = SIGS[g->anchor].old + (uint64_t)g->delta;
-        if (!SITE_AT[i])
+        if (!SITE_AT[i] && i == SITE_MODE_READ_ELSE)  // the breakpoint needs the exact call: no fallback
+            say(tr("search: call site %s — not found in function %llx"), g->name, (unsigned long long)SITE_START[i]);
+        else if (!SITE_AT[i])
             say(tr("search: call site %s — not found in function %llx, any call from the function counts"), g->name, (unsigned long long)SITE_START[i]);
         else if (at != old)
             say(tr("search: call site %s — address %llx (reference build %llx)"), g->name, (unsigned long long)at, (unsigned long long)old);

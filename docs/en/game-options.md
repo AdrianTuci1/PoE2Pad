@@ -19,8 +19,9 @@ of the “Input Method” list with method 174 of the dropdown.
 ## Selection in the list
 
 The game selects the item from the setting in two places, when the list is built and when the settings change, and
-because of the mode reader it selects mouse. In these two places (`OPT_SEL_BUILD`, `OPT_SEL_REFRESH`) `h_set_sel`
-selects “Controller”. A selection made by the player is left alone.
+because of the mode reader it selects mouse unless the read is corrected
+([correcting the read](input-mode.md#correcting-the-read)). In these two places (`OPT_SEL_BUILD`, `OPT_SEL_REFRESH`)
+`h_set_sel` selects “Controller” while the setting holds it. A selection made by the player is left alone.
 
 ## Availability of the item
 
@@ -45,8 +46,9 @@ When the player picks an item, the list writes the mode to the setting, the conf
 The switch itself is done by `h_to_pad` in the following frames ([mode switching](input-mode.md#mode-switching)).
 
 `h_setting` skips the game's reaction to the mode change if “Controller” is selected or the game is currently on the
-controller: the game would go back to mouse at once, bypassing the
-[switching conditions](input-mode.md#switching-conditions).
+controller: the reaction would switch the mode at once, bypassing the
+[switching conditions](input-mode.md#switching-conditions), and for “Controller” chosen while the game is not on the
+controller it would set mouse, because the read is not corrected then.
 
 ## “Save” and “Cancel”
 
@@ -56,12 +58,13 @@ controller: the game would go back to mouse at once, bypassing the
   it shows the “Save” and “Cancel” buttons.
 - “Cancel” restores the values from the snapshot; `h_setting` gets the notification and switches the mode.
 - The accept function (called by the “Save” button and by saving on exit) takes a new snapshot, then writes the input
-  mode again by calling `SET_PREF` with the result of the mode reader, that is, with mouse, then saves the
-  configuration to disk and compares it with the snapshot.
+  mode again by calling `SET_PREF` with the result of the mode reader, then saves the configuration to disk and compares
+  it with the snapshot. If the setting holds “Controller”, the result is “Controller” with the corrected read (the
+  setting does not change, and nothing is notified) and mouse without it.
 
-Without intervention, mouse would be written to disk, and `h_setting`, notified of it, would turn controller mode off.
-Besides, the values would differ from the snapshot, the buttons would stay on screen, and on exit the game would ask
-about saving again.
+If the result is mouse, without intervention it would be written to disk, and `h_setting`, notified of it, would turn
+controller mode off. Besides, the values would differ from the snapshot, the buttons would stay on screen, and on exit
+the game would ask about saving again.
 
 ### What the library does
 
@@ -82,10 +85,10 @@ One game function (`PAGE_VIS`) decides what is visible on the tab:
 | mouse and WASD | the aim mode, cursor tracking, the key bindings table |
 | controller | the “Controller #1” and “Controller #2” sections (the `OptionsSectionTitleGamepad` string) with the “Controller Deadzone Size”, “Item Snapping” and “Navigation Speed” settings |
 
-The controller branch exists in the client, but because of the mode reader it is never taken. `h_page_update`, the
-hook on the tab's per-frame update, sets the visibility to that of the controller branch while the setting holds
-controller. It uses the same game functions (`SET_VISIBLE`, `ROW_HIDE`). They do nothing if an element is already in
-the required state.
+The controller branch exists in the client, but because of the mode reader it is taken only while the read is corrected.
+`h_page_update`, the hook on the tab's per-frame update, sets the visibility to that of the controller branch while the
+setting holds controller. It uses the same game functions (`SET_VISIBLE`, `ROW_HIDE`). They do nothing if an element is
+already in the required state, so with the corrected read the hook and the game's branch agree.
 
 ## The input mode message
 
