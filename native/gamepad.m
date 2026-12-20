@@ -1,6 +1,7 @@
 // Native controller support for the Mac client of Path of Exile 2.
 // The library takes the place of libsteam_api.dylib (everything else is re-exported from the real one,
-// steam_api_orig/libsteam_api.dylib) and, at load, replaces slots of the game's vtables. The game code is not modified.
+// steam_api_orig/libsteam_api.dylib) and, at load, replaces slots of the game's vtables and sets one hardware breakpoint
+// (the input mode read). The game code is not modified.
 //
 // The game has the controller code but cannot use it on the Mac:
 //  * the controller manager is a stub that reports no devices; slots 3..12 of its vtable are replaced here:
@@ -12,6 +13,7 @@
 //  * the input mode is 1 mouse, 2 controller, 4 WASD; the "is supported" check knows only 1 and 4, so the game never
 //    switches to the controller itself. The switch is made from its input handler: [0] reaction to a setting
 //    change, [10] "switch to controller", [11] "switch to mouse".
+//  * the setting read does not recognise "gamepad" and returns mouse; a hardware breakpoint corrects it (mrb_install).
 //  * the server learns the input mode from packet 539, sent by the session's listener on a mode change; the player
 //    object has its own input mode byte, which selects the format of skill packets.
 //
@@ -1261,10 +1263,198 @@ static uint64_t h_ingame_update(uint8_t *gs, void *a2, float dt) {
     return guarded((uint64_t (*)(uint8_t *, void *, float))G(INGAME_UPDATE_REST), gs, a2, dt, tr("world update (tail)"));
 }
 
+// ---------- Input mode read: hardware breakpoint ----------
+// The game reads the input mode setting (GENERAL/user_input_mode) in one function, MODE_READ, called directly from
+// everywhere: the action dispatcher's scheme check, the world's scheme check, the options. The Mac build does not
+// recognise "gamepad" there: the value falls through to the end (MODE_READ_ELSE, a call to a flag getter whose result
+// is dropped), and the function returns 1, mouse. Code pages cannot be written, so a hardware breakpoint (the CPU's
+// breakpoint registers, set on every thread) stops a thread on that call. The library's exception thread reads the
+// setting string from the function's frame: for "gamepad" while the game is on the controller (GET_MODE 2) it makes the
+// function return 2 as on Windows (x19 = 2, on to the return path, which frees the string); otherwise it makes the call
+// as the thread would have (lr = pc + 4, pc = callee). With the setting read right, the dispatcher passes controller
+// skills by itself and the UI panels see the real scheme, so h_slot20 makes no scheme override. While the game is on
+// the mouse, "gamepad" still reads as 1, as before: the setting stays "gamepad" when a controller is disconnected, and
+// the world would otherwise rebuild its UI for the controller. If the breakpoint cannot be set, the override is used.
+#define MODE_READ RES[SY_MODE_READ]
+#define MODE_READ_ELSE SITE_AT[SITE_MODE_READ_ELSE]  // slid return address of that call (0: not found)
+static uint64_t mrb_pc, mrb_callee, mrb_ret;  // slid: the call (the breakpoint), its callee, the return path after "w19 = 1"
+static _Atomic bool mrb_on;                  // the breakpoint is set: h_slot20 makes no override
+static _Atomic uint64_t mrb_hits, mrb_fixed;  // calls caught; of them, read as the controller
+static arm_debug_state64_t mrb_ds;           // breakpoint 0 at mrb_pc
+static dispatch_source_t mrb_timer;          // sets the breakpoint on new threads
+
+// The setting string in MODE_READ's frame: a libc++ std::wstring at sp + 8 (long: data, size, capacity with the top bit
+// of its last byte set; short: the characters inline, the size in the last byte). mrb_install checks the instructions
+// of the function that read it this way.
+static bool mrb_gamepad(uint64_t sp) {
+    const uint8_t *s = (const uint8_t *)(sp + 8);
+    bool lng = (int8_t)s[23] < 0;
+    uint64_t n = lng ? *(const uint64_t *)(s + 8) : s[23];
+    const wchar_t *d = lng ? *(const wchar_t *const *)s : (const wchar_t *)s;
+    return n == 7 && !wmemcmp(d, L"gamepad", 7);
+}
+
+// Exception messages of the behaviour EXCEPTION_STATE | MACH_EXCEPTION_CODES with ARM_THREAD_STATE64 (mach_exc.defs:
+// mach_exception_raise_state, id 2406; the reply id is the request's + 100). The kernel always sends both codes.
+#pragma pack(push, 4)
+typedef struct {
+    mach_msg_header_t head;
+    NDR_record_t ndr;
+    exception_type_t exception;
+    mach_msg_type_number_t code_n;
+    int64_t code[2];
+    int flavor;
+    mach_msg_type_number_t state_n;
+    natural_t state[ARM_THREAD_STATE64_COUNT];
+} mrb_req_t;
+typedef struct {
+    mach_msg_header_t head;
+    NDR_record_t ndr;
+    kern_return_t ret;
+    int flavor;
+    mach_msg_type_number_t state_n;
+    natural_t state[ARM_THREAD_STATE64_COUNT];
+} mrb_rep_t;
+#pragma pack(pop)
+
+// Runs while the thread that hit the breakpoint is suspended: it only reads memory and takes no lock the game may hold.
+static kern_return_t mrb_handle(arm_thread_state64_t *ts) {
+    if (ts->__pc != mrb_pc) return KERN_FAILURE;  // not ours (a brk trap): the next handler gets it, a crash goes on as usual
+    atomic_fetch_add(&mrb_hits, 1);
+    if (get_mode() == 2 && mrb_gamepad(ts->__sp)) {
+        ts->__x[19] = 2;
+        ts->__pc = mrb_ret;
+        atomic_fetch_add(&mrb_fixed, 1);
+    } else {
+        ts->__lr = mrb_pc + 4;
+        ts->__pc = mrb_callee;
+    }
+    return KERN_SUCCESS;
+}
+
+static void *mrb_server(void *arg) {
+    mach_port_t port = (mach_port_t)(uintptr_t)arg;
+    pthread_setname_np("PoE2Pad mode read");
+    for (;;) {
+        union { mrb_req_t req; uint8_t buf[1024]; } in;
+        mach_msg_return_t r = mach_msg(&in.req.head, MACH_RCV_MSG, 0, sizeof in, port, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL);
+        if (r == MACH_RCV_INVALID_NAME || r == MACH_RCV_PORT_DIED) return NULL;
+        if (r != MACH_MSG_SUCCESS) continue;
+        mrb_rep_t out;
+        memset(&out, 0, sizeof out);
+        kern_return_t kr = KERN_FAILURE;
+        if (in.req.head.msgh_id == 2406 && in.req.code_n == 2 && in.req.flavor == ARM_THREAD_STATE64 &&
+            in.req.state_n == ARM_THREAD_STATE64_COUNT) {
+            arm_thread_state64_t ts;
+            memcpy(&ts, in.req.state, sizeof ts);
+            kr = mrb_handle(&ts);
+            memcpy(out.state, &ts, sizeof ts);
+        }
+        out.head.msgh_bits = MACH_MSGH_BITS(MACH_MSGH_BITS_REMOTE(in.req.head.msgh_bits), 0);
+        out.head.msgh_remote_port = in.req.head.msgh_remote_port;
+        out.head.msgh_id = in.req.head.msgh_id + 100;
+        out.ndr = NDR_record;
+        out.ret = kr;
+        out.flavor = ARM_THREAD_STATE64;
+        out.state_n = kr == KERN_SUCCESS ? ARM_THREAD_STATE64_COUNT : 0;
+        out.head.msgh_size = kr == KERN_SUCCESS ? (mach_msg_size_t)sizeof out : (mach_msg_size_t)offsetof(mrb_rep_t, flavor);
+        mach_msg(&out.head, MACH_SEND_MSG, out.head.msgh_size, 0, MACH_PORT_NULL, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL);
+    }
+}
+
+// Sets the breakpoint registers on every thread of the game; returns the number of threads set (-1: no thread list).
+static int mrb_apply(void) {
+    thread_act_array_t th;
+    mach_msg_type_number_t n;
+    if (task_threads(mach_task_self(), &th, &n) != KERN_SUCCESS) return -1;
+    int ok = 0;
+    for (mach_msg_type_number_t i = 0; i < n; i++) {
+        if (thread_set_state(th[i], ARM_DEBUG_STATE64, (thread_state_t)&mrb_ds, ARM_DEBUG_STATE64_COUNT) == KERN_SUCCESS) ok++;
+        mach_port_deallocate(mach_task_self(), th[i]);
+    }
+    vm_deallocate(mach_task_self(), (vm_address_t)th, n * sizeof *th);
+    return ok;
+}
+
+static void mrb_install(void) {
+    uint64_t ret = MODE_READ_ELSE;
+    if (!MODE_READ || !ret) { say(tr("mode read: no breakpoint, targets not found; the scheme override is used")); return; }
+    const uint32_t *w = (const uint32_t *)(ret - 4);
+    // The call, then "mov w19, #1" and the return path's "ldrsb w8, [sp, #0x1f]"; before it the reads of the frame string:
+    // "ldrb w9, [sp, #0x1f]" (flag and short size), "ldr x10, [sp, #0x10]" (long size), "ldr x9, [sp, #0x8]" (long data).
+    if ((w[0] & 0xFC000000) != 0x94000000 || w[1] != 0x52800033 || w[2] != 0x39C07FE8 || w[-16] != 0x39407FE9 ||
+        w[-14] != 0xF9400BEA || w[-9] != 0xF94007E9) {
+        say(tr("mode read: no breakpoint, unexpected code at %llx; the scheme override is used"),
+            (unsigned long long)(ret - 4 - (uint64_t)slide));
+        return;
+    }
+    mrb_pc = ret - 4;
+    mrb_callee = mrb_pc + (uint64_t)((int64_t)((uint64_t)(w[0] & 0x03FFFFFF) << 38) >> 36);  // BL offset: signed 26 bits × 4
+    mrb_ret = mrb_pc + 8;
+    mach_port_t task = mach_task_self(), port = MACH_PORT_NULL;
+    kern_return_t kr = mach_port_allocate(task, MACH_PORT_RIGHT_RECEIVE, &port);
+    if (kr == KERN_SUCCESS) kr = mach_port_insert_right(task, port, port, MACH_MSG_TYPE_MAKE_SEND);
+    pthread_t t;
+    if (kr == KERN_SUCCESS && pthread_create(&t, NULL, mrb_server, (void *)(uintptr_t)port)) kr = KERN_RESOURCE_SHORTAGE;
+    if (kr != KERN_SUCCESS) {
+        say(tr("mode read: no breakpoint, %s: error %d; the scheme override is used"), tr("exception thread"), kr);
+        return;
+    }
+    pthread_detach(t);
+    exception_mask_t masks[EXC_TYPES_COUNT];
+    exception_handler_t old[EXC_TYPES_COUNT];
+    exception_behavior_t beh[EXC_TYPES_COUNT];
+    thread_state_flavor_t fl[EXC_TYPES_COUNT];
+    mach_msg_type_number_t nold = EXC_TYPES_COUNT;
+    kr = task_swap_exception_ports(task, EXC_MASK_BREAKPOINT, port, (exception_behavior_t)(EXCEPTION_STATE | MACH_EXCEPTION_CODES),
+                                   ARM_THREAD_STATE64, masks, &nold, old, beh, fl);
+    if (kr != KERN_SUCCESS) {
+        say(tr("mode read: no breakpoint, %s: error %d; the scheme override is used"), tr("exception port"), kr);
+        return;
+    }
+    for (mach_msg_type_number_t i = 0; i < nold; i++)
+        if (MACH_PORT_VALID(old[i])) {
+            say(tr("mode read: the game's breakpoint exception handler is replaced"));
+            mach_port_deallocate(task, old[i]);
+        }
+    mrb_ds.__bvr[0] = mrb_pc;
+    mrb_ds.__bcr[0] = 1 | 2 << 1 | 0xF << 5;  // enabled, user mode (EL0), all four bytes of the instruction
+    // New threads take the task-wide state if the system applies it; the timer below covers them anyway.
+    kern_return_t tw = task_set_state(task, ARM_DEBUG_STATE64, (thread_state_t)&mrb_ds, ARM_DEBUG_STATE64_COUNT);
+    int n = mrb_apply();
+    if (n <= 0) {
+        memset(&mrb_ds, 0, sizeof mrb_ds);
+        task_set_state(task, ARM_DEBUG_STATE64, (thread_state_t)&mrb_ds, ARM_DEBUG_STATE64_COUNT);
+        mrb_apply();
+        say(tr("mode read: no breakpoint, %s: error %d; the scheme override is used"), tr("thread state"), n);
+        return;
+    }
+    atomic_store(&mrb_on, true);
+    say(tr("mode read: breakpoint set on %d threads"), n);
+    if (tw != KERN_SUCCESS) say(tr("mode read: new threads get the breakpoint within 2 s (task state: error %d)"), tw);
+    mrb_timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+    dispatch_source_set_timer(mrb_timer, dispatch_time(DISPATCH_TIME_NOW, 2 * (int64_t)NSEC_PER_SEC), 2 * NSEC_PER_SEC, NSEC_PER_SEC / 2);
+    dispatch_source_set_event_handler(mrb_timer, ^{
+        static bool seen, fixed;
+        static int ticks;
+        static uint64_t last;
+        mrb_apply();
+        if (!seen && atomic_load(&mrb_hits)) { seen = true; say(tr("mode read: first call caught")); }
+        if (!fixed && atomic_load(&mrb_fixed)) { fixed = true; say(tr("mode read: \"gamepad\" read as the controller")); }
+        if (++ticks % 30 == 0) {  // each stop costs the thread a few microseconds: the rate shows what it costs the game
+            uint64_t h = atomic_load(&mrb_hits);
+            say(tr("mode read: %llu calls a minute"), (unsigned long long)(h - last));
+            last = h;
+        }
+    });
+    dispatch_resume(mrb_timer);
+}
+
 // The player's controller handler (PLAYER_VT[20]) ends up in the action dispatcher, which refuses when the scheme of
-// the built UI (1, controller) differs from the scheme derived from the setting. On the Mac the setting reads as
-// mouse (0), so controller skills silently do nothing. For the duration of the handler call the scheme object is
-// made to say "scheme 0"; both bytes are restored right after the call.
+// the built UI (1, controller) differs from the scheme derived from the setting. Without the breakpoint of the mode
+// read (above) the setting reads as mouse (0) on the Mac, so controller skills silently do nothing. Then, for the
+// duration of the handler call, the scheme object is made to say "scheme 0"; both bytes are restored right after the
+// call. UI panels the handler calls directly see that 0 too (the map overlay on a skill bar crashes this way).
 static uint8_t *ov_hud;       // the scheme object while the override is on (main thread only)
 static uint8_t ov_s0, ov_s1;  // real values of the scheme byte and the "scheme is set" byte
 static bool ov_on;            // the override is currently applied
@@ -1274,7 +1464,8 @@ static uint64_t h_slot20(uint8_t *self, uint64_t a2, float dt) {
     ov_hud = NULL;
     // Not while D-pad, Start, Back, L3 or R3 is pressed (byte 0 of the state): the handler passes these straight to
     // UI panels, which read the same scheme and, seeing 0, dereference a null pointer.
-    if (gs && session && atomic_load(&pad_mode) && visible() && get_mode() == 2 && !self[OFF_PLAYER_INPUT_IDLE] && *(gs + OFF_WORLD_UI_READY) && !snap_b0_any()) {
+    if (!atomic_load(&mrb_on) && gs && session && atomic_load(&pad_mode) && visible() && get_mode() == 2 &&
+        !self[OFF_PLAYER_INPUT_IDLE] && *(gs + OFF_WORLD_UI_READY) && !snap_b0_any()) {
         uint64_t h = *(uint64_t *)(gs + OFF_WORLD_HUD);
         if (h > 0x1000) {
             ov_hud = (uint8_t *)h; ov_s0 = ov_hud[OFF_HUD_SCHEME]; ov_s1 = ov_hud[OFF_HUD_SCHEME_SET];
@@ -1642,6 +1833,7 @@ __attribute__((constructor)) static void start(void) {
         if (!write_slots(&sites[i])) { say(tr("hook installation aborted at step %d"), i); inactive(); return; }
     say(tr("hooks installed (%d)"), ns);
     mark_loaded(true);
+    mrb_install();
     dispatch_async(dispatch_get_main_queue(), ^{
         [NSNotificationCenter.defaultCenter addObserverForName:GCControllerDidConnectNotification object:nil
                                                          queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { rescan(); }];
