@@ -19,6 +19,14 @@ A function, vtable or call site in the game executable that the library works wi
 
 In the code, hook names start with `h_`, or with `m_` for controller manager methods.
 
+### Hardware breakpoint
+
+- The processor has breakpoint registers: a thread that reaches the address written there stops, and the system passes
+  the stop to an exception handler.
+- Unlike a vtable slot, this works for a function the game calls directly, and the game code is not changed.
+- The library sets one, on the input mode read ([correcting the read](input-mode.md#correcting-the-read)): its exception
+  thread changes the registers of the stopped thread and lets it go on.
+
 ### Load slide
 
 The system loads the game executable at a random address. Addresses in `spec.py`, `sigs_gen.h` and the log are unslid,
@@ -87,6 +95,7 @@ The app uses the `local.poe2pad` identifier to tell its library from the real on
 | Session, world entry, switching | `h_sess_*`, `sess_announce`, `player_mode`, `h_to_pad` | [entering the world](input-mode.md#entering-the-world-and-changing-areas) |
 | Catching parse errors | `net_catch`, `guarded` | [packet parse errors](library.md#packet-parse-errors) |
 | Build plans | `h_kevent` | [build plans](library.md#build-plans) |
+| Input mode read | `mrb_install`, `mrb_handle`, `mrb_server`, `mrb_apply` | [correcting the read](input-mode.md#correcting-the-read) |
 | UI scheme, skills | `h_ingame_update`, `set_scheme`, `h_slot20`, `h_slot25` | [world UI](input-mode.md#world-ui), [skills](input-mode.md#skills) |
 | World panel pointer | `panel_init` | [world panel](input-mode.md#world-panel) |
 | Input mode in the game options | `h_setting`, `setting_mode`, `h_add_item`, `h_set_sel`, `h_page_update`, `h_toast` | [game options](game-options.md) |

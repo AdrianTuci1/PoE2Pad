@@ -14,11 +14,12 @@ a disassembler, and which fields of game objects the library reads.
 | input handler `HANDLER_VT` | 13 | `h_pad_auto` | mode switching in the world in co-op ([co-op](controllers.md#enabling-step-in-co-op)) | core |
 | session listener `SESS_LISTENER_VT` | 0, 1, 4 (2 and 3 are only checked) | `h_sess_dtor`, `h_sess_ddtor`, `h_sess_notify` | the current world session ([entering the world](input-mode.md#entering-the-world-and-changing-areas)) | core |
 | in-game state `INGAME_VT` | 2 | `h_ingame_update` | the controller UI scheme ([world UI](input-mode.md#world-ui)) | core |
-| player controller handler `PLAYER_VT` | 20, 25 | `h_slot20`, `h_slot25` | skills ([skills](input-mode.md#skills)) | core |
+| player controller handler `PLAYER_VT` | 20, 25 | `h_slot20`, `h_slot25` | skills without the breakpoint ([skills](input-mode.md#skills)) | core |
 | incoming packet parser `PKT_HANDLER_VT` | 2 | `h_pkt_handle` | logging the number of an unparsed packet ([parse errors](library.md#packet-parse-errors)) | network |
 | dropdown `DROPDOWN_VT` (all that are found) | 174, 196 | `h_add_item`, `h_set_sel` | the “Controller” item ([game options](game-options.md#the-controller-item)) | core |
 | “Input” tab `OPT_PAGE_VT` | 45 | `h_page_update` | controller settings on the tab ([the “Input” tab](game-options.md#the-input-tab)) | core |
 | world UI `TOAST_VT` | 0 | `h_toast` | the input mode message ([message](game-options.md#the-input-mode-message)) | separate |
+| — (hardware breakpoint on `MODE_READ_ELSE`) | — | `mrb_handle` | the “Controller” setting reads as the controller ([correcting the read](input-mode.md#correcting-the-read)) | separate |
 
 ## Targets
 
@@ -31,6 +32,7 @@ How to recognize a target in the disassembly of a new build when its signature d
 | `GET_MODE`, `SET_MODE` | the input mode | reads a byte (four instructions with `RET`); writes the same byte and walks the listeners |
 | `SETTINGS` | the settings object | returns the single settings object; called before any setting is read |
 | `SAVE_PREV`, `SET_PREF` | writing the mode to the setting | write `last_selected_KBM_input_mode` and `user_input_mode` using a table of five mode strings |
+| `MODE_READ` | reading the mode from the setting | reads `GENERAL/user_input_mode` with `CFG_GET` and compares the value with `none`, `mouse_and_keyboard`, `gamepad`, `touch` and `wasd` (the length first, then the characters), but uses the result only for `mouse_and_keyboard` and `wasd`; the other values reach a `BL` whose result is dropped, followed by `mov w19, #1` |
 | `SETTING_FN`, `TO_PAD_FN`, `TO_KB_FN` | the input handler | `HANDLER_VT[0]`, `[10]`, `[11]`; they call `SET_MODE` |
 | `PAD_AUTO` | automatic assignment of player 1's controller | `HANDLER_VT[13]`; the world calls it every frame before `[10]` |
 | `PADS`, `PAD_OF`, `PAD_ASSIGN` | controller assignment | the single assignments object and two functions that take it as the first argument |
@@ -57,6 +59,7 @@ How to recognize a target in the disassembly of a new build when its signature d
 | `OPT_PADS_SITE` | the device list request made while the “Input” tab is built |
 | `OPT_SEL_BUILD`, `OPT_SEL_REFRESH` | selecting the list item from the setting |
 | `OPT_ACCEPT_SITE` | the call of `SET_PREF` in the accept function |
+| `MODE_READ_ELSE` | in `MODE_READ`, the call made for a value it does not recognize (`gamepad` included); the breakpoint goes on it |
 
 ### Label string numbers
 

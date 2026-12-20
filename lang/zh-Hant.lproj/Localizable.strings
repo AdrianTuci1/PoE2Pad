@@ -108,6 +108,16 @@
 "HID: manager did not open (0x%x), fallback unavailable" = "HID：管理器無法開啟（0x%x），備援方式無法使用";
 "hook installation aborted at step %d" = "hook 安裝於第 %d 步中止";
 "hooks installed (%d)" = "已安裝 hook（%d）";
+"mode read: no breakpoint, targets not found; the scheme override is used" = "輸入法讀取：未設定中斷點，找不到目標；改用介面配置覆寫";
+"mode read: no breakpoint, unexpected code at %llx; the scheme override is used" = "輸入法讀取：未設定中斷點，位址 %llx 的程式碼不符；改用介面配置覆寫";
+"mode read: no breakpoint, %s: error %d; the scheme override is used" = "輸入法讀取：未設定中斷點，%s：錯誤 %d；改用介面配置覆寫";
+"mode read: the game's breakpoint exception handler is replaced" = "輸入法讀取：已取代遊戲的中斷點例外處理常式";
+"mode read: breakpoint set on %d threads" = "輸入法讀取：已在 %d 個執行緒設定中斷點";
+"mode read: new threads get the breakpoint within 2 s (task state: error %d)" = "輸入法讀取：新執行緒將於 2 秒內取得中斷點（任務狀態：錯誤 %d）";
+"mode read: another handler took the breakpoint exceptions; breakpoint removed, the scheme override is used" = "輸入法讀取：中斷點例外已被其他處理常式接管；已移除中斷點，改用介面配置覆寫";
+"mode read: first call caught" = "輸入法讀取：已攔截首次呼叫";
+"mode read: new peak, %llu calls a minute" = "輸入法讀取：每分鐘呼叫次數新高：%llu";
+"mode read: \"gamepad\" read as the controller" = "輸入法讀取：已將「gamepad」讀取為控制器";
 "in-world state update" = "世界內狀態更新";
 "incoming packet not parsed: pid %llu" = "未解析的傳入封包：pid %llu";
 "incoming packet parsing" = "傳入封包解析";
@@ -147,6 +157,7 @@
 "search: call site %s — address %llx (reference build %llx)" = "搜尋：呼叫點 %s — 位址 %llx（參考組建 %llx）";
 "search: call site %s — function not found" = "搜尋：呼叫點 %s — 找不到函式";
 "search: call site %s — not found in function %llx, any call from the function counts" = "搜尋：呼叫點 %s — 在函式 %llx 中未找到，該函式中的任一呼叫皆計入";
+"search: call site %s — not found in function %llx" = "搜尋：呼叫點 %s — 在函式 %llx 中未找到";
 "search: could not parse the image" = "搜尋：無法解析映像檔";
 "search: manager stubs — %d candidates, not found" = "搜尋：管理器 stub — %d 個候選，未找到";
 "search: MGR_STUBS —%s" = "搜尋：MGR_STUBS —%s";

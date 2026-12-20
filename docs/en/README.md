@@ -24,8 +24,9 @@ movement of the character, and the message that tells the server the input mode.
 ## Components
 
 - **The library** takes the place of `libsteam_api.dylib` in the game. When it loads, it finds the game functions and
-  vtables it needs, reports the controller to the game, switches the input mode with the game's own functions, and
-  works around every place where the misread setting puts the game back on mouse.
+  vtables it needs, reports the controller to the game, switches the input mode with the game's own functions, corrects
+  the read of the input mode setting with a hardware breakpoint, and works around the places where the misread setting
+  still puts the game back on mouse.
 - **The PoE2Pad app** copies the library into the game, stores the mode at game start and shows the state in the menu
   bar.
 
@@ -45,7 +46,7 @@ game's `Contents/Frameworks`.
 | [Concepts and code map](concepts.md) | terms of this document, project files, contents of `gamepad.m` |
 | [Library](library.md) | loading and parts, code constraints, log, packet parse errors |
 | [Controllers](controllers.md) | reading controllers, controller manager, disconnecting and switching controllers, co-op |
-| [Input mode](input-mode.md) | why the setting reads as mouse, mode switching, world UI, entering the world, skills, cursor |
+| [Input mode](input-mode.md) | why the setting reads as mouse and how the read is corrected, mode switching, world UI, entering the world, skills, cursor |
 | [Game options](game-options.md) | the “Controller” item, “Save” and “Cancel”, the “Input” tab |
 | [New game version](game-update.md) | how targets and offsets are found, update procedure, in-game check |
 | [Reference](reference.md) | hook table, target and offset references |

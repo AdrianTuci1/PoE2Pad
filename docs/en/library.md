@@ -39,7 +39,9 @@ The `start` function is marked as a library constructor and runs when the librar
    If the core is not found, the slots do not match or a slot write fails, `inactive` writes mouse to `gamepadMode` and
    deletes the players file: otherwise the app would show the start mode and the players of the previous launch while
    no hooks are installed.
-4. The library subscribes to controller connect and disconnect notifications and starts the HID fallback, the mouse
+4. `mrb_install` sets the hardware breakpoint of the input mode read
+   ([correcting the read](input-mode.md#correcting-the-read)).
+5. The library subscribes to controller connect and disconnect notifications and starts the HID fallback, the mouse
    event filter, the cursor timer and the thread that writes the players' controller models for the app.
 
 ### Crash handler
@@ -67,6 +69,8 @@ example, without the “Controller” item the input method cannot be chosen in 
 separately:
 
 - the input mode message (`TOAST_VT`): without it, the game's message names the mouse when the controller turns on;
+- the correction of the input mode read (`MODE_READ`, `MODE_READ_ELSE`): without it, skills work through the scheme
+  substitution ([skills](input-mode.md#skills));
 - the number of an unparsed packet in the log (`PKT_HANDLER_VT`): parse errors are caught without it.
 
 ## Constraints
@@ -74,11 +78,12 @@ separately:
 Rules that all library code follows, and new code must follow too.
 
 - **The game executable is not modified.** It is signed by the game developer: after a change the signature becomes
-  invalid, and macOS will not run the file. The library writes only to vtable slots (which are data), and only if
-  every slot holds the expected game function.
-- **Game state is changed only on the main thread**, from calls made by the game itself (`h_to_pad`,
-  `h_ingame_update`, `h_setting` and the other hooks). The controller manager methods touch only the library's own
-  data.
+  invalid, and macOS will not run the file. The library writes only to vtable slots (which are data), and only if every
+  slot holds the expected game function. Its one hardware breakpoint changes no memory either, and it is set only if the
+  instructions around it are as expected.
+- **Game state is changed only on the main thread**, from calls made by the game itself (`h_to_pad`, `h_ingame_update`,
+  `h_setting` and the other hooks). The controller manager methods touch only the library's own data. The exception
+  thread of the input mode read changes only the registers of the game thread it has stopped, and takes no locks.
 - **The input mode and the UI scheme are changed with the game's functions** (`SET_MODE`, `SET_UI_SCHEME`), one step
   per frame, and not while a screen is open above the world or the game forbids the switch.
 - **Two UI builds never run at the same time.**
@@ -94,15 +99,18 @@ The only numbers written literally in `gamepad.m` are:
 - the slot numbers of the hooked vtables (they are also in `spec.py`; change both);
 - the label string numbers `LABEL_PAD` and `LABEL_WASD`;
 - the memory allocator tag;
-- the engine's controller state format and standard C++ layouts (`shared_ptr`, `std::exception`, `type_info`);
+- the engine's controller state format, standard C++ layouts (`shared_ptr`, `std::exception`, `type_info`,
+  `std::wstring`) and the Mach exception message format;
 - the world panel's "nothing selected" number `PANEL_SEL_NONE` (125): the instruction holding it is part of the
   `PANEL_RESET` signature, so with another number the panel fix turns itself off
   ([world panel](input-mode.md#world-panel));
 - the header of the listener lists (`list[0]`, `list[1]`, the record at `list + 8`);
 - the size of a dropdown item (16 bytes);
-- the assignment flag in the result of `PAD_OF` and in the argument of `PAD_ASSIGN` (bit 32).
+- the assignment flag in the result of `PAD_OF` and in the argument of `PAD_ASSIGN` (bit 32);
+- the instruction words of `MODE_READ` that `mrb_install` checks, and the place of the setting string in its frame
+  (`sp + 8`).
 
-If anything in the last three items changes in a new build, it has to be found in a disassembler and fixed in the code.
+If anything in the last four items changes in a new build, it has to be found in a disassembler and fixed in the code.
 
 ## Packet parse errors
 
@@ -175,8 +183,11 @@ The lines are quoted in English.
 |---|---|
 | `search: core found, network found` | the targets of the core and the network part are found |
 | `input method in game settings: dropdown vtables N` | the dropdown vtables are found |
-| `game settings: added "Controller" to the input method list (item N)` | the item is added; logged when the game options are opened |
+| `game settings: added "Controller" to the input method list (item N)` | the item is added; logged every time the game builds the list, for example when the UI is built or the input mode changes |
 | `hooks installed (N)` | all slots matched and are hooked |
+| `mode read: breakpoint set on N threads` | the input mode read is corrected ([correcting the read](input-mode.md#correcting-the-read)) |
+| `mode read: first call caught`, `mode read: "gamepad" read as the controller` | the first stop; the first read corrected to the controller |
+| `mode read: new peak, N calls a minute` | the most stops in a minute so far |
 | `world panel: unset object pointer cleared (…)` | a new world panel held leftover memory instead of a pointer, and the library set it to 0 ([world panel](input-mode.md#world-panel)) |
 | `build plans: the game's file watch registered without NOTE_ATTRIB` | the `kevent` interposer took effect ([build plans](#build-plans)) |
 
@@ -194,11 +205,14 @@ The update procedure is in [new game version](game-update.md#update-procedure).
 | `search: vtable <name> — N candidates, not found` | with 0: the functions or the slot numbers changed; with N > 1: several vtables satisfy the same conditions | update; check the slot numbers in `spec.py` and `gamepad.m` |
 | `search: <name> — anchor … not found`<br>`… no branch at the offset in anchor …`<br>`… branch target does not match the signature`<br>`… vtable not found`<br>`… slot target code does not match`<br>`search: call site … — function not found`<br>`search: could not parse the image` | the target is not found | update |
 | `search: call site <name> — not found in function …, any call from the function counts` | the function is found but has changed near the call | find the call site in a disassembler, then update |
+| `search: call site MODE_READ_ELSE — not found in function …` | the call of the mode read breakpoint has changed; the breakpoint is not set | find the call site in a disassembler, then update |
 | `search: manager stubs — N candidates, not found` | the manager vtable changed | update |
 | `search: offset <name> — instruction at <function>+0x… (reference build +0x…)` | the instruction, together with the ones before it, is found at a new place in the function | update the header with the next update |
 | `search: offset <name> (…) — no instruction in <function> (reference build +0x…), disabling …` | the object layout may have changed | update; the generator gives the new value or position |
 | `core targets not found …` | no core; no hooks installed (only the `kevent` interposer works) | update |
 | `network disabled…`, `network: numbers of unparsed packets are not logged…`, `input mode change message disabled…` | the targets of the network part or of a separately enabled hook are not found | update |
+| `mode read: no breakpoint, targets not found; …` | `MODE_READ` or `MODE_READ_ELSE` is not found; skills work through the scheme substitution | update |
+| `mode read: no breakpoint, unexpected code at …; …` | the instructions around the call have changed | check them in a disassembler and update the checks in `mrb_install` |
 
 #### Other failures
 
@@ -209,3 +223,7 @@ The update procedure is in [new game version](game-update.md#update-procedure).
 | `CRASH: signal …` and the lines after it | a crash; game addresses are unslid | [targets found, but support does not work](game-update.md#targets-found-but-support-does-not-work) |
 | `network: packet parse error caught …`, `incoming packet not parsed: pid N` | the client could not parse a packet | work out the packet format |
 | `network: foreign exception …` | an exception of another type was swallowed | find its source |
+| `mode read: no breakpoint, <call>: error N; …` | the system refused the exception port, the exception thread or the thread state; skills work through the scheme substitution | investigate the error of the named call |
+| `mode read: another handler took the breakpoint exceptions; …` | after the breakpoint was set, another handler took its exceptions; the breakpoint is removed, skills work through the scheme substitution | find out what set the handler (a debugger, another library) |
+| `mode read: the game's breakpoint exception handler is replaced` | the process already had a breakpoint exception handler; it no longer gets these exceptions | nothing, if the game runs normally |
+| `mode read: new threads get the breakpoint within 2 s (task state: error N)` | the system refused the task-wide state; the timer sets the breakpoint on new threads | nothing |

@@ -13,7 +13,8 @@ static uint64_t VTB_ALL[VTAB_N][VTB_MULTI];
 static int VTB_CNT[VTAB_N];
 static uint64_t MGR_VT_BASE;    // base of the controller manager vtable (found by slots 3..12; 0: not found)
 static uint64_t MGR_STUBS[10];  // values of slots 3..12 as found (unslid)
-static uint64_t SITE_START[8];  // starts of the functions that contain the call sites
+#define SITE_N (sizeof SITES_GEN / sizeof SITES_GEN[0])
+static uint64_t SITE_START[SITE_N];  // starts of the functions that contain the call sites
 static const struct mach_header_64 *exe_mh;
 static uint64_t text_lo, text_hi;  // slid
 static const uint8_t *fstarts, *fstarts_end;  // LC_FUNCTION_STARTS in memory (ULEB128 deltas)
@@ -265,7 +266,7 @@ static bool site_in_func(int idx, uint64_t ret) {
 }
 
 // Call sites: "did this call return to that site?" A site not found at load counts anywhere in its function.
-static uint64_t SITE_AT[8];  // the sites found by site_find
+static uint64_t SITE_AT[SITE_N];  // the sites found by site_find
 static bool site_is(int idx, uint64_t ret) {
     return SITE_AT[idx] ? ret == SITE_AT[idx] : site_in_func(idx, ret);
 }
@@ -281,7 +282,7 @@ static bool resolve_all(void) {
     res_scan_data();
     res_from_cells();
     res_check_offsets();
-    for (int i = 0; i < (int)(sizeof SITES_GEN / sizeof SITES_GEN[0]); i++)
+    for (int i = 0; i < (int)SITE_N; i++)
         SITE_START[i] = SITES_GEN[i].anchor >= 0 ? RES[SITES_GEN[i].anchor] : 0;
     int bad = 0;
     for (int s = 0; s < SIG_N; s++) {
@@ -298,12 +299,14 @@ static bool resolve_all(void) {
         say(tr("search: MGR_STUBS —%s"), line);
     }
     // Call sites: the return address in the new build (for SITES in spec.py).
-    for (int i = 0; i < (int)(sizeof SITES_GEN / sizeof SITES_GEN[0]); i++) {
+    for (int i = 0; i < (int)SITE_N; i++) {
         const site_gen_t *g = &SITES_GEN[i];
         if (!SITE_START[i]) { say(tr("search: call site %s — function not found"), g->name); continue; }
         SITE_AT[i] = site_find(i);
         uint64_t at = SITE_AT[i] - (uint64_t)slide, old = SIGS[g->anchor].old + (uint64_t)g->delta;
-        if (!SITE_AT[i])
+        if (!SITE_AT[i] && i == SITE_MODE_READ_ELSE)  // the breakpoint needs the exact call: no fallback
+            say(tr("search: call site %s — not found in function %llx"), g->name, (unsigned long long)SITE_START[i]);
+        else if (!SITE_AT[i])
             say(tr("search: call site %s — not found in function %llx, any call from the function counts"), g->name, (unsigned long long)SITE_START[i]);
         else if (at != old)
             say(tr("search: call site %s — address %llx (reference build %llx)"), g->name, (unsigned long long)at, (unsigned long long)old);
