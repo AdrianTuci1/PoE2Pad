@@ -111,14 +111,12 @@
 "mode read: no breakpoint, targets not found; the scheme override is used" = "чтение метода ввода: точка останова не поставлена, места не найдены; используется подстановка схемы";
 "mode read: no breakpoint, unexpected code at %llx; the scheme override is used" = "чтение метода ввода: точка останова не поставлена, по адресу %llx не тот код; используется подстановка схемы";
 "mode read: no breakpoint, %s: error %d; the scheme override is used" = "чтение метода ввода: точка останова не поставлена, %s: ошибка %d; используется подстановка схемы";
-"exception thread" = "поток исключений";
-"exception port" = "порт исключений";
-"thread state" = "состояние потоков";
 "mode read: the game's breakpoint exception handler is replaced" = "чтение метода ввода: обработчик исключений точек останова игры заменён";
 "mode read: breakpoint set on %d threads" = "чтение метода ввода: точка останова поставлена, потоков: %d";
 "mode read: new threads get the breakpoint within 2 s (task state: error %d)" = "чтение метода ввода: новые потоки получают точку останова в течение 2 с (состояние задачи: ошибка %d)";
+"mode read: another handler took the breakpoint exceptions; breakpoint removed, the scheme override is used" = "чтение метода ввода: исключения точек останова перехватил другой обработчик; точка останова снята, используется подстановка схемы";
 "mode read: first call caught" = "чтение метода ввода: первый вызов перехвачен";
-"mode read: %llu calls a minute" = "чтение метода ввода: вызовов за минуту: %llu";
+"mode read: new peak, %llu calls a minute" = "чтение метода ввода: новый максимум вызовов за минуту: %llu";
 "mode read: \"gamepad\" read as the controller" = "чтение метода ввода: «gamepad» прочитан как контроллер";
 "in-world state update" = "обновление состояния «в мире»";
 "incoming packet not parsed: pid %llu" = "не разобран входящий пакет: pid %llu";

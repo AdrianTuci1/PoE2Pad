@@ -1275,14 +1275,15 @@ static uint64_t h_ingame_update(uint8_t *gs, void *a2, float dt) {
 // as the thread would have (lr = pc + 4, pc = callee). With the setting read right, the dispatcher passes controller
 // skills by itself and the UI panels see the real scheme, so h_slot20 makes no scheme override. While the game is on
 // the mouse, "gamepad" still reads as 1, as before: the setting stays "gamepad" when a controller is disconnected, and
-// the world would otherwise rebuild its UI for the controller. If the breakpoint cannot be set, the override is used.
+// the world would otherwise rebuild its UI for the controller. If the breakpoint cannot be set, or another handler later
+// takes the breakpoint exceptions, the override is used.
 #define MODE_READ RES[SY_MODE_READ]
 #define MODE_READ_ELSE SITE_AT[SITE_MODE_READ_ELSE]  // slid return address of that call (0: not found)
 static uint64_t mrb_pc, mrb_callee, mrb_ret;  // slid: the call (the breakpoint), its callee, the return path after "w19 = 1"
 static _Atomic bool mrb_on;                  // the breakpoint is set: h_slot20 makes no override
 static _Atomic uint64_t mrb_hits, mrb_fixed;  // calls caught; of them, read as the controller
 static arm_debug_state64_t mrb_ds;           // breakpoint 0 at mrb_pc
-static dispatch_source_t mrb_timer;          // sets the breakpoint on new threads
+static dispatch_source_t mrb_timer;          // watches the exception port; sets the breakpoint on new threads if needed
 
 // The setting string in MODE_READ's frame: a libc++ std::wstring at sp + 8 (long: data, size, capacity with the top bit
 // of its last byte set; short: the characters inline, the size in the last byte). mrb_install checks the instructions
@@ -1363,14 +1364,18 @@ static void *mrb_server(void *arg) {
     }
 }
 
-// Sets the breakpoint registers on every thread of the game; returns the number of threads set (-1: no thread list).
-static int mrb_apply(void) {
+// Sets the breakpoint registers on every thread of the game; returns the number of threads set. A failure is reported
+// in *fn and *err. The system stops each thread (other than the caller) for the moment of thread_set_state.
+static int mrb_apply(const char **fn, kern_return_t *err) {
     thread_act_array_t th;
     mach_msg_type_number_t n;
-    if (task_threads(mach_task_self(), &th, &n) != KERN_SUCCESS) return -1;
+    kern_return_t kr = task_threads(mach_task_self(), &th, &n);
+    if (kr != KERN_SUCCESS) { *fn = "task_threads"; *err = kr; return 0; }
     int ok = 0;
     for (mach_msg_type_number_t i = 0; i < n; i++) {
-        if (thread_set_state(th[i], ARM_DEBUG_STATE64, (thread_state_t)&mrb_ds, ARM_DEBUG_STATE64_COUNT) == KERN_SUCCESS) ok++;
+        kr = thread_set_state(th[i], ARM_DEBUG_STATE64, (thread_state_t)&mrb_ds, ARM_DEBUG_STATE64_COUNT);
+        if (kr == KERN_SUCCESS) ok++;
+        else { *fn = "thread_set_state"; *err = kr; }
         mach_port_deallocate(mach_task_self(), th[i]);
     }
     vm_deallocate(mach_task_self(), (vm_address_t)th, n * sizeof *th);
@@ -1393,12 +1398,21 @@ static void mrb_install(void) {
     mrb_callee = mrb_pc + (uint64_t)((int64_t)((uint64_t)(w[0] & 0x03FFFFFF) << 38) >> 36);  // BL offset: signed 26 bits × 4
     mrb_ret = mrb_pc + 8;
     mach_port_t task = mach_task_self(), port = MACH_PORT_NULL;
+    const char *fn = "mach_port_allocate";
     kern_return_t kr = mach_port_allocate(task, MACH_PORT_RIGHT_RECEIVE, &port);
-    if (kr == KERN_SUCCESS) kr = mach_port_insert_right(task, port, port, MACH_MSG_TYPE_MAKE_SEND);
+    if (kr == KERN_SUCCESS) {
+        fn = "mach_port_insert_right";
+        kr = mach_port_insert_right(task, port, port, MACH_MSG_TYPE_MAKE_SEND);
+        if (kr != KERN_SUCCESS) mach_port_mod_refs(task, port, MACH_PORT_RIGHT_RECEIVE, -1);
+    }
     pthread_t t;
-    if (kr == KERN_SUCCESS && pthread_create(&t, NULL, mrb_server, (void *)(uintptr_t)port)) kr = KERN_RESOURCE_SHORTAGE;
+    if (kr == KERN_SUCCESS) {
+        fn = "pthread_create";
+        kr = pthread_create(&t, NULL, mrb_server, (void *)(uintptr_t)port);  // an errno value
+        if (kr) mach_port_destruct(task, port, -1, 0);
+    }
     if (kr != KERN_SUCCESS) {
-        say(tr("mode read: no breakpoint, %s: error %d; the scheme override is used"), tr("exception thread"), kr);
+        say(tr("mode read: no breakpoint, %s: error %d; the scheme override is used"), fn, kr);
         return;
     }
     pthread_detach(t);
@@ -1410,7 +1424,28 @@ static void mrb_install(void) {
     kr = task_swap_exception_ports(task, EXC_MASK_BREAKPOINT, port, (exception_behavior_t)(EXCEPTION_STATE | MACH_EXCEPTION_CODES),
                                    ARM_THREAD_STATE64, masks, &nold, old, beh, fl);
     if (kr != KERN_SUCCESS) {
-        say(tr("mode read: no breakpoint, %s: error %d; the scheme override is used"), tr("exception port"), kr);
+        mach_port_destruct(task, port, -1, 0);  // the exception thread sees the port die and ends
+        say(tr("mode read: no breakpoint, %s: error %d; the scheme override is used"), "task_swap_exception_ports", kr);
+        return;
+    }
+    mrb_ds.__bvr[0] = mrb_pc;
+    mrb_ds.__bcr[0] = 1 | 2 << 1 | 0xF << 5;  // enabled, user mode (EL0), all four bytes of the instruction
+    // New threads inherit the task-wide state; if the system refuses it, the timer below sets the breakpoint on them.
+    kern_return_t tw = task_set_state(task, ARM_DEBUG_STATE64, (thread_state_t)&mrb_ds, ARM_DEBUG_STATE64_COUNT);
+    kern_return_t err = KERN_SUCCESS;
+    int n = mrb_apply(&fn, &err);
+    if (n <= 0) {  // undo: no breakpoint, the previous handlers back, the exception thread ends
+        const char *fn2;
+        kern_return_t err2;
+        memset(&mrb_ds, 0, sizeof mrb_ds);
+        task_set_state(task, ARM_DEBUG_STATE64, (thread_state_t)&mrb_ds, ARM_DEBUG_STATE64_COUNT);
+        mrb_apply(&fn2, &err2);
+        for (mach_msg_type_number_t i = 0; i < nold; i++) {
+            task_set_exception_ports(task, masks[i], old[i], beh[i], fl[i]);
+            if (MACH_PORT_VALID(old[i])) mach_port_deallocate(task, old[i]);
+        }
+        mach_port_destruct(task, port, -1, 0);
+        say(tr("mode read: no breakpoint, %s: error %d; the scheme override is used"), fn, err);
         return;
     }
     for (mach_msg_type_number_t i = 0; i < nold; i++)
@@ -1418,34 +1453,49 @@ static void mrb_install(void) {
             say(tr("mode read: the game's breakpoint exception handler is replaced"));
             mach_port_deallocate(task, old[i]);
         }
-    mrb_ds.__bvr[0] = mrb_pc;
-    mrb_ds.__bcr[0] = 1 | 2 << 1 | 0xF << 5;  // enabled, user mode (EL0), all four bytes of the instruction
-    // New threads take the task-wide state if the system applies it; the timer below covers them anyway.
-    kern_return_t tw = task_set_state(task, ARM_DEBUG_STATE64, (thread_state_t)&mrb_ds, ARM_DEBUG_STATE64_COUNT);
-    int n = mrb_apply();
-    if (n <= 0) {
-        memset(&mrb_ds, 0, sizeof mrb_ds);
-        task_set_state(task, ARM_DEBUG_STATE64, (thread_state_t)&mrb_ds, ARM_DEBUG_STATE64_COUNT);
-        mrb_apply();
-        say(tr("mode read: no breakpoint, %s: error %d; the scheme override is used"), tr("thread state"), n);
-        return;
-    }
     atomic_store(&mrb_on, true);
     say(tr("mode read: breakpoint set on %d threads"), n);
     if (tw != KERN_SUCCESS) say(tr("mode read: new threads get the breakpoint within 2 s (task state: error %d)"), tw);
+    bool reapply = tw != KERN_SUCCESS;  // stopping every thread every 2 s only if new threads do not inherit the breakpoint
     mrb_timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
     dispatch_source_set_timer(mrb_timer, dispatch_time(DISPATCH_TIME_NOW, 2 * (int64_t)NSEC_PER_SEC), 2 * NSEC_PER_SEC, NSEC_PER_SEC / 2);
     dispatch_source_set_event_handler(mrb_timer, ^{
         static bool seen, fixed;
         static int ticks;
-        static uint64_t last;
-        mrb_apply();
+        static uint64_t last, peak;
+        const char *fn2;
+        kern_return_t err2;
+        // If another handler takes the breakpoint exceptions, every stop would go there (a crash): the breakpoint is
+        // removed and h_slot20 makes the override again.
+        exception_mask_t m[EXC_TYPES_COUNT];
+        exception_handler_t h[EXC_TYPES_COUNT];
+        exception_behavior_t b[EXC_TYPES_COUNT];
+        thread_state_flavor_t f[EXC_TYPES_COUNT];
+        mach_msg_type_number_t c = EXC_TYPES_COUNT;
+        bool ours = true;  // also when the ports cannot be read
+        if (task_get_exception_ports(mach_task_self(), EXC_MASK_BREAKPOINT, m, &c, h, b, f) == KERN_SUCCESS) {
+            ours = false;
+            for (mach_msg_type_number_t i = 0; i < c; i++) {
+                if (h[i] == port) ours = true;
+                if (MACH_PORT_VALID(h[i])) mach_port_deallocate(mach_task_self(), h[i]);
+            }
+        }
+        if (!ours) {
+            memset(&mrb_ds, 0, sizeof mrb_ds);
+            task_set_state(mach_task_self(), ARM_DEBUG_STATE64, (thread_state_t)&mrb_ds, ARM_DEBUG_STATE64_COUNT);
+            mrb_apply(&fn2, &err2);
+            atomic_store(&mrb_on, false);
+            say(tr("mode read: another handler took the breakpoint exceptions; breakpoint removed, the scheme override is used"));
+            dispatch_source_cancel(mrb_timer);
+            return;
+        }
+        if (reapply) mrb_apply(&fn2, &err2);
         if (!seen && atomic_load(&mrb_hits)) { seen = true; say(tr("mode read: first call caught")); }
         if (!fixed && atomic_load(&mrb_fixed)) { fixed = true; say(tr("mode read: \"gamepad\" read as the controller")); }
-        if (++ticks % 30 == 0) {  // each stop costs the thread a few microseconds: the rate shows what it costs the game
-            uint64_t h = atomic_load(&mrb_hits);
-            say(tr("mode read: %llu calls a minute"), (unsigned long long)(h - last));
-            last = h;
+        if (++ticks % 30 == 0) {  // each stop costs the thread a few microseconds: the peak rate is the most it costs the game
+            uint64_t hits = atomic_load(&mrb_hits), r = hits - last;
+            last = hits;
+            if (r > peak) { peak = r; say(tr("mode read: new peak, %llu calls a minute"), (unsigned long long)r); }
         }
     });
     dispatch_resume(mrb_timer);
